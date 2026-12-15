@@ -18,3 +18,5 @@ What building this taught, especially surprises and mistakes. Lessons marked **(
 - **(general) Playwright's fake clock also drives `requestAnimationFrame` and `performance.now()`.** A `MutationObserver` in the page recorded every change of the flash panel with its time, and `page.clock.runFor` ran a minute of flashing in moments.
 - **(general) Don't pass large arrays to `Math.max(...array)`.** A 1.3-million-sample array overflowed the call stack in a test; use a loop or `every`.
 - **(general) Copying a large file out of the page through `page.evaluate` can crash the page.** For a 17 MB sound file, read the header and the size only.
+- **Firefox doesn't report the request for a `file:` page itself** to Playwright's `request` event, while Chromium does. Tests that list requests should allow for it.
+- **The first CI run in Firefox couldn't play any sound** (GitHub's computers have no sound card), which showed a test that only checked the button's label, not that the sound started. The test now waits for the player to run or an error to show, and the workflow adds a silent virtual sound card, as grid-piano does.

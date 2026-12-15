@@ -179,7 +179,9 @@ for (const engine of ENGINES) {
         await page.click("#play");
         const { problems, requests } = await finish();
         assert.deepEqual(problems, []);
-        assert.deepEqual(requests, [url()]);
+        // Firefox doesn't report the request for a file: page itself, so only the page may appear.
+        assert.deepEqual(requests.filter((r) => r !== url()), []);
+        if (how === "from a web server") assert.deepEqual(requests, [url()]);
         if (how === "from a web server") assert.deepEqual(serverRequests.filter((r) => r !== "/favicon.ico"), ["/"]);
       });
     }
@@ -281,6 +283,9 @@ for (const engine of ENGINES) {
       await type(page, "test");
       await page.click("#play");
       assert.equal(await page.textContent("#play"), "Stop sound");
+      // The sound really starts: the player is running, and no error is shown.
+      await page.waitForFunction(() => !document.getElementById("audio").paused || document.getElementById("message").textContent);
+      assert.equal(await page.textContent("#message"), "");
       await page.click("#play");
       assert.equal(await page.textContent("#play"), "Play sound");
       await page.click("#play");

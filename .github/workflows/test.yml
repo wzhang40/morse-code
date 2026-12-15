@@ -38,6 +38,15 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.engine }}
+      # GitHub's computers have no sound card. Without one, Firefox refuses to play any sound,
+      # so give them a silent virtual one.
+      - name: Virtual sound card
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
       # The full output is in the log. A short report of the results also goes on the run's
       # summary page. GitHub shows both only to people who are signed in.
       - name: Browser tests
