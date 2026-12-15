@@ -1,0 +1,238 @@
+# How Morse Code works
+
+This walks through `index.html` from top to bottom. It needs no background in Morse code or programming beyond high school. Each excerpt names its lines in `index.html`; `npm test` checks that every excerpt still matches, so this file can't quietly drift from the code. In an excerpt, `...` stands for text left out.
+
+## 1. Morse code in one paragraph
+
+International Morse code sends each character as a pattern of short and long signals: a **dot** and a **dash**. The standard is [Recommendation ITU-R M.1677-1](https://www.itu.int/rec/R-REC-M.1677-1-200910-I/en). All timing is counted in **units**, the length of one dot: a dash is 3 units; the gap between the dots and dashes of one letter is 1 unit; between letters, 3; between words, 7. Speed is given in words per minute, using the word PARIS, which is exactly 50 units long with its gap after it. So at 1 word per minute a unit is 60,000 ms ÷ 50 = 1200 ms, and at *w* words per minute it is 1200 ÷ *w* ms.
+
+## 2. The safety lock
+
+**Lines 5-5: the Content Security Policy**
+
+```html
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-...'; style-src 'sha256-...'; media-src blob:; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'">
+```
+
+The browser reads this before anything else and enforces it:
+
+- `default-src 'none'`: load nothing (no images, fonts, scripts, connections) unless named below.
+- `script-src` and `style-src` list a SHA-256 fingerprint of the page's one script and one style block. Any other code, including code an attacker might slip in as text, is refused. After an edit, `node tests/page-check.mjs index.html --fix-fingerprints` recomputes them.
+- `media-src blob:`: sound may play only from a file the page made in its own memory (a "blob"). This is the one thing this page needs beyond the usual rules.
+- `form-action 'none'` and `base-uri 'none'` close two doors `default-src` doesn't cover; `require-trusted-types-for 'script'` makes Chrome and Edge refuse to turn text into HTML.
+
+## 3. The page
+
+**Lines 26-28: the text box**
+
+```html
+<label for="text">Text</label>
+<textarea id="text" rows="3" maxlength="200" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" writingsuggestions="false"></textarea>
+<p class="note"><span id="count">0</span> / 200 characters. Letters A-Z, digits and . , : ? ' - / ( ) " = + @ &#233; &#215;</p>
+```
+
+`maxlength` makes the browser itself stop typing and pasting past 200 characters. Spell-check, autocomplete, autocorrect and writing suggestions are off: some browsers send text to a server to check it, and Morse text doesn't need correcting. The note lists every character that has a code.
+
+**Lines 38-40: the warning, the sound player and the flash panel**
+
+```html
+<p class="note">Flash warning: the whole screen turns white and black. It flashes at most 3 times a second, ...</p>
+<audio id="audio" preload="none"></audio>
+<div id="flash" hidden></div>
+```
+
+The warning is next to the button, so it is read before flashing starts. The `<audio>` element is the browser's ordinary sound player; the page never uses the Web Audio programming interface, which iPhone Lockdown Mode turns off. The flash panel is hidden until used; its style (lines 19-20) makes it cover the whole window, black, or white with the class `on`.
+
+## 4. Settings
+
+**Lines 47-52: the numbers that set the limits**
+
+```js
+const MAX_CHARACTERS = 200;  // the most characters of text, also the text box's maxlength
+const TONE_HZ = 600;         // the pitch of the sound
+const SAMPLE_RATE = 8000;    // sound samples per second: plenty for a 600 Hz tone
+const RAMP_MS = 5;           // each beep fades in and out over this time, so it doesn't click
+const FLASH_MAX_WPM = 7;     // 7 words per minute: the shortest flash cycle is 343 ms, under 3 flashes a second
+const LEAD_IN_MS = 1000;     // the screen stays black this long before the first flash
+```
+
+The tests read these lines, and check that the README states the same numbers.
+
+- A sound file holds the loudness of the sound sampled many times a second. To describe a tone, there must be more than two samples per wave (the Nyquist rule), so 8000 samples a second can describe tones up to 4000 Hz: plenty for 600 Hz, and small.
+- The flash limit: the fastest flashing is a run of dots, 1 unit white and 1 unit black. The Web Content Accessibility Guidelines ([WCAG 2.3.1, Three Flashes or Below Threshold](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)) allow no more than 3 flashes in any one second. So 2 units must be at least 1000 ÷ 3 = 333 ms, a unit at least 167 ms, and the speed at most 1200 ÷ 167 = 7.2 words per minute. 7 gives 171 ms per unit and 343 ms per flash.
+
+## 5. The code table
+
+**Lines 54-67: every character, and its dots and dashes**
+
+```js
+// The code for each character, from Recommendation ITU-R M.1677-1, section 1.1.
+// '.' is a dot, '_' is a dash.
+const CODE = {
+  A: '._', B: '_...', C: '_._.', D: '_..', E: '.', '\u00c9': '.._..', F: '.._.', G: '__.', H: '....',
+...
+  '\u00d7': '_.._', '@': '.__._.',
+};
+// Phone keyboards type curly quotes; they are sent as the straight ones.
+const SAME_AS = { '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"' };
+```
+
+`\u00c9` is É and `\u00d7` is ×, written as codes so the file stays plain ASCII. To verify the table, compare it with section 1.1 of the ITU document, or run `npm test`, which compares it with `tests/itu-m1677-1.json` (typed separately, with `-` for a dash).
+
+## 6. From text to code
+
+**Lines 82-94: `encode` splits the text into words, and each word into letters' codes**
+
+```js
+function encode(input) {
+  const words = [];
+  const skipped = new Set();
+  for (const part of input.toUpperCase().split(/\s+/)) {
+    const letters = [];
+    for (const character of part) { // for...of steps through whole characters, emoji included
+      const symbols = CODE[SAME_AS[character] || character];
+      if (symbols) letters.push(symbols); else skipped.add(character);
+    }
+    if (letters.length) words.push(letters);
+  }
+  return { words, skipped: [...skipped] };
+}
+```
+
+`toUpperCase()` turns `é` into `É` too. `split(/\s+/)` splits at any run of spaces, tabs or line breaks, so several spaces count as one word gap. A character with no code goes in `skipped` (a `Set`, so each is listed once), and a word with no codes at all is dropped, so it doesn't leave a double gap.
+
+**Lines 97-99: `codeText` writes the code as text**
+
+```js
+function codeText(words) {
+  return words.map(letters => letters.join(' ')).join(' / ');
+}
+```
+
+**Lines 103-116: `timeline` turns the code into timed steps**
+
+```js
+function timeline(words) {
+  const steps = [];
+  words.forEach((letters, w) => {
+    if (w > 0) steps.push([false, 7]);
+    letters.forEach((symbols, l) => {
+      if (l > 0) steps.push([false, 3]);
+      [...symbols].forEach((symbol, s) => {
+        if (s > 0) steps.push([false, 1]);
+        steps.push([true, symbol === '.' ? 1 : 3]);
+      });
+    });
+  });
+  return steps;
+}
+```
+
+Each step is `[on, units]`. For "SO": `[true,1] [false,1] [true,1] [false,1] [true,1] [false,3] [true,3] [false,1] [true,3] [false,1] [true,3]`. A gap goes *before* every word, letter and signal except the first, so there are no gaps at the start or end. The sound and the flashing both use this one list, so they can't disagree.
+
+## 7. Sound
+
+**Lines 126-153: `wav` builds a WAV sound file in memory**
+
+```js
+function wav(steps, unit) {
+  const perUnit = SAMPLE_RATE * unit / 1000;
+  const units = steps.reduce((sum, [, n]) => sum + n, 2);
+  const total = Math.round(units * perUnit);
+  const bytes = new DataView(new ArrayBuffer(44 + total * 2));
+...
+  ascii(36, 'data'); bytes.setUint32(40, total * 2, true);
+  const ramp = SAMPLE_RATE * RAMP_MS / 1000;
+  let at = 1; // in units
+  for (const [on, n] of steps) {
+    const start = Math.round(at * perUnit);
+    const end = Math.round((at + n) * perUnit);
+    if (on) {
+      for (let i = start; i < end; i++) {
+        const edge = Math.min(i - start, end - 1 - i); // samples to the nearer end of the beep
+        const fade = edge < ramp ? (1 - Math.cos(Math.PI * edge / ramp)) / 2 : 1;
+        bytes.setInt16(44 + i * 2, Math.round(16000 * fade * Math.sin(2 * Math.PI * TONE_HZ * (i - start) / SAMPLE_RATE)), true);
+      }
+    }
+    at += n;
+  }
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+```
+
+A WAV file is a 44-byte header followed by the samples. The header (lines 132-137) says: "RIFF" and the file's size, "WAVE", a "fmt " section (format 1 = plain samples, 1 channel, 8000 samples a second, 2 bytes per sample, 16 bits), and a "data" section with its size. This follows Microsoft's [WAVE format](https://learn.microsoft.com/en-us/windows/win32/multimedia/waveformatex); numbers are stored lowest byte first (`true`).
+
+The file starts and ends with one unit of silence (the `2` in `units`, and `at = 1`), so the first beep isn't cut by a slow-starting speaker. Every sample of silence is 0, because a new buffer is all zeros. For each beep, each sample is a sine wave at 600 Hz, at 16000 out of the 32767 a 16-bit sample allows (about half volume, never clipped). Starting a tone at full loudness makes a click, so the first and last 5 ms rise and fall along half a cosine curve. Start and end samples are rounded from units, so rounding never adds up along a long message.
+
+Why a whole file, and not beeps started one by one: the browser plays a file at an exact, steady rate, so every gap is exact. Starting separate sounds on time is unreliable, especially on iPhones (see `DECISIONS.md`, D2).
+
+**Lines 174-187: Play sound**
+
+```js
+playButton.addEventListener('click', () => {
+  if (soundUrl) { stopSound(); return; }
+  const words = update();
+  if (!words.length) { message.textContent = 'Type some text first'; return; }
+  stopFlash();
+  soundUrl = URL.createObjectURL(wav(timeline(words), unitMs(Number(speed.value))));
+  audio.src = soundUrl;
+  playButton.textContent = 'Stop sound';
+  audio.play().catch(error => {
+    stopSound();
+    message.textContent = 'This browser would not play the sound (' + error.name + '). This is expected in iPhone Lockdown Mode.';
+  });
+});
+audio.addEventListener('ended', stopSound);
+```
+
+`URL.createObjectURL` gives the in-memory file a `blob:` address that only this page can use, which the policy's `media-src blob:` allows. `stopSound` (lines 167-173) stops the player and releases the memory with `URL.revokeObjectURL`. If the browser refuses to play (Lockdown Mode refuses WAV), the error's name is shown and the page goes back to its ready state.
+
+## 8. Flashing
+
+**Lines 209-221: Flash screen**
+
+```js
+flashButton.addEventListener('click', () => {
+  const words = update();
+  if (!words.length) { message.textContent = 'Type some text first'; return; }
+  stopSound();
+  const unit = unitMs(Math.min(Number(speed.value), FLASH_MAX_WPM));
+  let end = LEAD_IN_MS;
+  flashSteps = [[end, false]];
+  for (const [on, n] of timeline(words)) flashSteps.push([end += n * unit, on]);
+  flashSteps.push([end + LEAD_IN_MS, false]);
+  flash.hidden = false;
+  flashStart = performance.now();
+  frameRequest = requestAnimationFrame(flashFrame);
+});
+```
+
+The speed is capped at `FLASH_MAX_WPM` here, the one place the flash speed is set. The steps become a list of end times in milliseconds, with one second of black before and after, so the eye has time to find the screen.
+
+**Lines 201-208: `flashFrame`, once per frame the screen draws**
+
+```js
+function flashFrame(now) {
+  if (!flashSteps) return;
+  const t = now - flashStart;
+  const step = flashSteps.find(([end]) => t < end);
+  if (!step) { stopFlash(); return; }
+  flash.classList.toggle('on', step[1]);
+  frameRequest = requestAnimationFrame(flashFrame);
+}
+```
+
+`requestAnimationFrame` calls a function just before the screen next draws (usually 60 times a second, so within about 17 ms). Each time, the step is looked up by the time since the start, so a late frame never pushes the rest of the message back. Tapping the panel, pressing any key, starting the sound, or switching away all call `stopFlash` (lines 222-224).
+
+## 9. How to verify it yourself
+
+- **By ear or eye:** type `PARIS` at 12 words per minute. A unit is 100 ms, PARIS is 43 units without its final word gap, so the sound lasts 4.3 s plus 0.2 s of silence.
+- **The tests:** `npm test` checks the table and the safety rules; `npm run test:browser` decodes the sound file and the flashes back into dots and dashes in three browser engines, and checks every timing (see `tests/browser.test.mjs`).
+- **The file:** in a browser's developer tools, the WAV file can be saved from the `blob:` address and opened in any sound editor, where the beeps and gaps can be measured.
+
+## 10. How to change it
+
+- **Pitch, flash lead-in or length limit:** change the setting on lines 47-52. For the length, also change `maxlength` and the note on lines 27-28.
+- **Use `-` for a dash:** change the `_` in the table (lines 57-64). The tests compare with `-` after turning `_` into `-`, so update `page.test.mjs` and `browser.test.mjs` too.
+- **Add a character:** add it to `CODE` and to the note on line 28, and to `tests/itu-m1677-1.json` if it is in the standard. Characters outside the standard should be recorded as a decision.
+- After any change: `node tests/page-check.mjs index.html --fix-fingerprints`, then update this file's line numbers, then `npm test` and `npm run test:browser`.

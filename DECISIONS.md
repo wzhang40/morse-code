@@ -1,0 +1,36 @@
+# Decisions
+
+Major decisions in this project, newest last. Small, obvious choices don't need an entry. Principles: https://github.com/wzhang40/workbench/blob/main/PRINCIPLES.md
+
+## D1. The ITU table only, written with `.` and `_` (15 December 2026)
+
+- **Context:** Several Morse tables are in use. The request asked for output "as . and _".
+- **Options:** (a) the international standard, ITU-R M.1677-1; (b) add common extras from American practice (`! & ; _ $`); (c) American Morse, a different code.
+- **Decision:** (a), all 51 characters of section 1.1, and nothing else. Curly quotes are sent as straight quotes, as iPhones type curly ones by default. Other characters are left out and named on screen. Dashes are written `_`, as asked; `-` would be the usual choice elsewhere, and is a one-line change (TUTORIAL section 10). Letters are separated by a space and words by ` / `.
+- **Trade-offs:** No `!` or `&`, which some operators use. Easy to add later, and then recorded here.
+
+## D2. Sound as one WAV file played by `<audio>`, not Web Audio (15 December 2026)
+
+- **Context:** The principles rule out Web Audio (iPhone Lockdown Mode turns it off). Morse needs exact timing. grid-piano found that iPhone Lockdown Mode plays only AAC and MP3, and that starting sounds one by one on an iPhone takes 0.29 to 1.07 s.
+- **Options:** (a) one WAV file for the whole message, made in memory and played once; (b) short beeps started one by one; (c) one MP3 file, which needs an MP3 encoder (a large dependency, or a hand-written one) or pre-encoded MP3 pieces whose length would fix the unit to multiples of 24 ms; (d) Web Audio.
+- **Decision:** (a). The browser plays a file at a steady rate, so timing is exact, and it is about 40 lines of code with no dependency. It needs `media-src blob:` in the policy.
+- **Trade-offs:** Sound doesn't play in iPhone Lockdown Mode; the page says so, and the dots and dashes and flashing still work. This relaxes the Lockdown rule for one feature. Revisit with (c) if Lockdown sound is wanted. Memory: up to 16.9 MB for the longest message.
+
+## D3. Flashing capped at 7 words per minute (15 December 2026)
+
+- **Context:** Full-screen white and black flashing can trigger seizures. WCAG 2.3.1 allows no more than 3 flashes in any one second. A run of dots flashes once per 2 units.
+- **Options:** (a) cap the flash speed so 2 units ≥ 333 ms, which is 7 words per minute; (b) flash at any speed with a warning; (c) lower the contrast so it doesn't count as a flash, which would make it hard to see.
+- **Decision:** (a), with the warning beside the button, one second of black first, and stop on any tap or key.
+- **Trade-offs:** Flashing is slower than the sound at most speeds. Signalling by light at sea is slow anyway.
+
+## D4. Length limit of 200 characters, speeds 5 to 30 words per minute (15 December 2026)
+
+- **Context:** The sound file grows with the message and with slowness.
+- **Decision:** 200 characters, the speed slider from 5 to 30 words per minute (15 by default). The worst case (200 zeros at 5 words per minute) is 17.6 minutes, 16.9 MB, made in about 0.25 s.
+- **Trade-offs:** Longer texts must be split. Faster than 30 words per minute is for experts, and can be added by changing one number.
+
+## D5. Tests in three browser engines, checked against independent decoders (15 December 2026)
+
+- **Context:** The table, the sound and the flashes must be checked by something other than the page's own code.
+- **Decision:** `tests/itu-m1677-1.json` is the table typed separately and compared with the ITU document. The browser tests decode the WAV file and the recorded flashes back into dots and dashes and compare them with a second encoder written in the test. Playwright 1.63.0 drives Chromium, Firefox and WebKit, locally and on GitHub. Same structure as fullscreen-text, so the projects stay alike.
+- **Trade-offs:** Playwright is a development-only dependency, pinned with integrity hashes. The browser downloads it needs were blocked on this project's test computer, so the local runs use an installed Chrome for Testing (`CHROMIUM_PATH`); Firefox and WebKit run on GitHub.

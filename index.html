@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Wfi7n5N/3g54/2GqikFWH9H7PHlNoowGTEPlYz2XgTs='; style-src 'sha256-/Zk8cnWaGqMOI7R21uld/rTwEWVM5rKaSOXQFR2ieSY='; media-src blob:; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Morse Code</title>
+<style>
+body { max-width: 40rem; margin: 0 auto; padding: 1rem; background: Canvas; color: CanvasText; font: 1rem system-ui, sans-serif; }
+h1 { font-size: 1.25rem; margin: 0 0 0.75rem; }
+label, p { display: block; margin: 0.75rem 0 0.25rem; }
+textarea { box-sizing: border-box; width: 100%; font: 1rem system-ui, sans-serif; }
+#code { display: block; min-height: 3em; letter-spacing: 0.15em; margin: 0.25rem 0; padding: 0.25rem 0; font: 1.25rem ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#speed { width: 12rem; vertical-align: middle; }
+button { font: inherit; padding: 0.4rem 0.9rem; margin: 0 0.5rem 0 0; }
+.note { color: GrayText; font-size: 0.875rem; }
+#message { min-height: 1.25em; }
+#flash { position: fixed; inset: 0; background: #000; cursor: pointer; }
+#flash.on { background: #fff; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Morse Code</h1>
+<label for="text">Text</label>
+<textarea id="text" rows="3" maxlength="200" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" writingsuggestions="false"></textarea>
+<p class="note"><span id="count">0</span> / 200 characters. Letters A-Z, digits and . , : ? ' - / ( ) " = + @ &#233; &#215;</p>
+<label for="code">Morse code</label>
+<output id="code" for="text"></output>
+<p id="message" class="note" role="status"></p>
+<label for="speed">Speed: <span id="wpm"></span> words per minute</label>
+<input id="speed" type="range" min="5" max="30" step="1" value="15">
+<p>
+<button id="play" type="button">Play sound</button>
+<button id="flashButton" type="button">Flash screen</button>
+</p>
+<p class="note">Flash warning: the whole screen turns white and black. It flashes at most 3 times a second, so it plays no faster than 7 words per minute. Tap the screen or press any key to stop.</p>
+<audio id="audio" preload="none"></audio>
+<div id="flash" hidden></div>
+<script>
+'use strict';
+// Morse Code: turns text into Morse code, as dots and dashes, sound, or screen flashes.
+// MIT Licence, copyright wzhang40. TUTORIAL.md explains every part.
+
+// Settings. The README and the tests read these lines.
+const MAX_CHARACTERS = 200;  // the most characters of text, also the text box's maxlength
+const TONE_HZ = 600;         // the pitch of the sound
+const SAMPLE_RATE = 8000;    // sound samples per second: plenty for a 600 Hz tone
+const RAMP_MS = 5;           // each beep fades in and out over this time, so it doesn't click
+const FLASH_MAX_WPM = 7;     // 7 words per minute: the shortest flash cycle is 343 ms, under 3 flashes a second
+const LEAD_IN_MS = 1000;     // the screen stays black this long before the first flash
+
+// The code for each character, from Recommendation ITU-R M.1677-1, section 1.1.
+// '.' is a dot, '_' is a dash.
+const CODE = {
+  A: '._', B: '_...', C: '_._.', D: '_..', E: '.', '\u00c9': '.._..', F: '.._.', G: '__.', H: '....',
+  I: '..', J: '.___', K: '_._', L: '._..', M: '__', N: '_.', O: '___', P: '.__.', Q: '__._',
+  R: '._.', S: '...', T: '_', U: '.._', V: '..._', W: '.__', X: '_.._', Y: '_.__', Z: '__..',
+  1: '.____', 2: '..___', 3: '...__', 4: '...._', 5: '.....',
+  6: '_....', 7: '__...', 8: '___..', 9: '____.', 0: '_____',
+  '.': '._._._', ',': '__..__', ':': '___...', '?': '..__..', "'": '.____.', '-': '_...._',
+  '/': '_.._.', '(': '_.__.', ')': '_.__._', '"': '._.._.', '=': '_..._', '+': '._._.',
+  '\u00d7': '_.._', '@': '.__._.',
+};
+// Phone keyboards type curly quotes; they are sent as the straight ones.
+const SAME_AS = { '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"' };
+
+const text = document.getElementById('text');
+const count = document.getElementById('count');
+const code = document.getElementById('code');
+const message = document.getElementById('message');
+const speed = document.getElementById('speed');
+const wpmLabel = document.getElementById('wpm');
+const playButton = document.getElementById('play');
+const flashButton = document.getElementById('flashButton');
+const audio = document.getElementById('audio');
+const flash = document.getElementById('flash');
+
+// Turns text into words of letters of Morse code: [['._', '_...'], ['__']].
+// Spaces and line breaks separate words. Characters with no code are collected in `skipped`.
+function encode(input) {
+  const words = [];
+  const skipped = new Set();
+  for (const part of input.toUpperCase().split(/\s+/)) {
+    const letters = [];
+    for (const character of part) { // for...of steps through whole characters, emoji included
+      const symbols = CODE[SAME_AS[character] || character];
+      if (symbols) letters.push(symbols); else skipped.add(character);
+    }
+    if (letters.length) words.push(letters);
+  }
+  return { words, skipped: [...skipped] };
+}
+
+// The Morse code as text: letters separated by a space, words by ' / '.
+function codeText(words) {
+  return words.map(letters => letters.join(' ')).join(' / ');
+}
+
+// The timing, in units (one dot long): a list of [on, units] steps.
+// Standard timing: dot 1, dash 3, gap inside a letter 1, between letters 3, between words 7.
+function timeline(words) {
+  const steps = [];
+  words.forEach((letters, w) => {
+    if (w > 0) steps.push([false, 7]);
+    letters.forEach((symbols, l) => {
+      if (l > 0) steps.push([false, 3]);
+      [...symbols].forEach((symbol, s) => {
+        if (s > 0) steps.push([false, 1]);
+        steps.push([true, symbol === '.' ? 1 : 3]);
+      });
+    });
+  });
+  return steps;
+}
+
+// One unit in milliseconds at a speed in words per minute. The standard word PARIS is 50 units long,
+// so 1 word per minute is 50 units in 60,000 ms: 1200 ms each.
+function unitMs(wpm) {
+  return 1200 / wpm;
+}
+
+// The sound as a WAV file: 16-bit samples, one channel. A sine tone for each 'on' step,
+// faded in and out over RAMP_MS, silence otherwise, and one unit of silence at each end.
+function wav(steps, unit) {
+  const perUnit = SAMPLE_RATE * unit / 1000;
+  const units = steps.reduce((sum, [, n]) => sum + n, 2);
+  const total = Math.round(units * perUnit);
+  const bytes = new DataView(new ArrayBuffer(44 + total * 2));
+  const ascii = (at, s) => { for (let i = 0; i < s.length; i++) bytes.setUint8(at + i, s.charCodeAt(i)); };
+  // The 44-byte header, as in the WAVE format: sizes, then 1 channel, rate, bytes per second, 2 bytes per sample, 16 bits.
+  ascii(0, 'RIFF'); bytes.setUint32(4, 36 + total * 2, true); ascii(8, 'WAVE');
+  ascii(12, 'fmt '); bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
+  bytes.setUint32(24, SAMPLE_RATE, true); bytes.setUint32(28, SAMPLE_RATE * 2, true);
+  bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true);
+  ascii(36, 'data'); bytes.setUint32(40, total * 2, true);
+  const ramp = SAMPLE_RATE * RAMP_MS / 1000;
+  let at = 1; // in units
+  for (const [on, n] of steps) {
+    const start = Math.round(at * perUnit);
+    const end = Math.round((at + n) * perUnit);
+    if (on) {
+      for (let i = start; i < end; i++) {
+        const edge = Math.min(i - start, end - 1 - i); // samples to the nearer end of the beep
+        const fade = edge < ramp ? (1 - Math.cos(Math.PI * edge / ramp)) / 2 : 1;
+        bytes.setInt16(44 + i * 2, Math.round(16000 * fade * Math.sin(2 * Math.PI * TONE_HZ * (i - start) / SAMPLE_RATE)), true);
+      }
+    }
+    at += n;
+  }
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+
+// Shows the code for the current text, and any characters that were left out.
+function update() {
+  const { words, skipped } = encode(text.value);
+  code.textContent = codeText(words);
+  count.textContent = text.value.length;
+  message.textContent = skipped.length ? 'No Morse code for: ' + skipped.join(' ') + ' (left out)' : '';
+  wpmLabel.textContent = speed.value;
+  return words;
+}
+
+// Sound: the whole message is made into one WAV file and played by the page's audio element.
+let soundUrl = '';
+function stopSound() {
+  audio.pause();
+  audio.removeAttribute('src');
+  if (soundUrl) URL.revokeObjectURL(soundUrl);
+  soundUrl = '';
+  playButton.textContent = 'Play sound';
+}
+playButton.addEventListener('click', () => {
+  if (soundUrl) { stopSound(); return; }
+  const words = update();
+  if (!words.length) { message.textContent = 'Type some text first'; return; }
+  stopFlash();
+  soundUrl = URL.createObjectURL(wav(timeline(words), unitMs(Number(speed.value))));
+  audio.src = soundUrl;
+  playButton.textContent = 'Stop sound';
+  audio.play().catch(error => {
+    stopSound();
+    message.textContent = 'This browser would not play the sound (' + error.name + '). This is expected in iPhone Lockdown Mode.';
+  });
+});
+audio.addEventListener('ended', stopSound);
+
+// Flash: the screen is covered by a black panel that turns white for each 'on' step.
+let flashSteps = null; // [time it ends in ms, on] for each step, while flashing
+let flashStart = 0;
+let frameRequest = 0;  // the next drawn frame asked for, so stopping can cancel it
+function stopFlash() {
+  cancelAnimationFrame(frameRequest);
+  flashSteps = null;
+  flash.hidden = true;
+  flash.classList.remove('on');
+}
+// Runs before each frame the screen draws. Each step is chosen by the time since the start,
+// so a late frame never delays the rest of the message.
+function flashFrame(now) {
+  if (!flashSteps) return;
+  const t = now - flashStart;
+  const step = flashSteps.find(([end]) => t < end);
+  if (!step) { stopFlash(); return; }
+  flash.classList.toggle('on', step[1]);
+  frameRequest = requestAnimationFrame(flashFrame);
+}
+flashButton.addEventListener('click', () => {
+  const words = update();
+  if (!words.length) { message.textContent = 'Type some text first'; return; }
+  stopSound();
+  const unit = unitMs(Math.min(Number(speed.value), FLASH_MAX_WPM));
+  let end = LEAD_IN_MS;
+  flashSteps = [[end, false]];
+  for (const [on, n] of timeline(words)) flashSteps.push([end += n * unit, on]);
+  flashSteps.push([end + LEAD_IN_MS, false]);
+  flash.hidden = false;
+  flashStart = performance.now();
+  frameRequest = requestAnimationFrame(flashFrame);
+});
+flash.addEventListener('click', stopFlash);
+document.addEventListener('keydown', () => { if (flashSteps) stopFlash(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { stopFlash(); stopSound(); } });
+
+text.maxLength = MAX_CHARACTERS; // the browser itself stops typing and pasting beyond this
+text.addEventListener('input', update);
+speed.addEventListener('input', () => { if (soundUrl) stopSound(); update(); });
+update();
+</script>
+</body>
+</html>
