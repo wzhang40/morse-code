@@ -41,7 +41,8 @@ Every check here runs on computers anyone can use: this project's own test compu
 | Loads nothing and sends nothing, from a file or a web server | Tested automatically |
 | When the browser refuses to play the sound, the page says so and the rest still works | Simulated automatically (playing made to fail). Not tried in Lockdown Mode on a device |
 | The tests catch real faults | Five faults put in on purpose, and each made the tests fail: a 5-unit word gap, no flash speed limit, a wrong code for `(`, a 700 Hz tone, and no silence at the ends of the sound |
-| Firefox and Safari's engine (WebKit) | Run on GitHub after each push; see [Actions](https://github.com/wzhang40/morse-code/actions) |
+| The same in Firefox and Safari's engine | All the browser tests above passed on GitHub on 15 December 2026 in Chrome for Testing, Firefox 155 and WebKit 26.6 (Safari's engine); they run after each push, see [Actions](https://github.com/wzhang40/morse-code/actions) |
+| The live page is the tested file | After each push to main, the GitHub workflow waits until https://wzhang40.github.io/morse-code/ is byte-for-byte the committed `index.html` |
 | How it sounds and looks on real phones, and in Lockdown Mode | Not tried |
 
 ## Files
