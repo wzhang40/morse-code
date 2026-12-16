@@ -18,5 +18,6 @@ This project follows https://github.com/wzhang40/workbench/blob/main/PRINCIPLES.
   - The table is exactly ITU-R M.1677-1 section 1.1, and nothing else unless recorded in DECISIONS.md.
   - Flashing never exceeds 3 flashes in any one second (WCAG 2.3.1); it starts only on the button, with the warning beside it, and any tap or key stops it.
   - No Web Audio: sound is one WAV file played by `<audio>`, allowed only by `media-src blob:`.
+  - The reference tables and the decoding tree are made from `CODE`, never written by hand.
   - The page loads nothing, sends nothing, saves nothing, and never turns text into HTML.
   - The README's limits and "What has been checked" table match the code and what has actually been run.

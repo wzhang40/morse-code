@@ -34,3 +34,10 @@ Major decisions in this project, newest last. Small, obvious choices don't need 
 - **Context:** The table, the sound and the flashes must be checked by something other than the page's own code.
 - **Decision:** `tests/itu-m1677-1.json` is the table typed separately and compared with the ITU document. The browser tests decode the WAV file and the recorded flashes back into dots and dashes and compare them with a second encoder written in the test. Playwright 1.63.0 drives Chromium, Firefox and WebKit, locally and on GitHub. Same structure as fullscreen-text, so the projects stay alike.
 - **Trade-offs:** Playwright is a development-only dependency, pinned with integrity hashes. The browser downloads it needs were blocked on this project's test computer, so the local runs use an installed Chrome for Testing (`CHROMIUM_PATH`); Firefox and WebKit run on GitHub.
+
+## D6. A reference section, made from the code table (16 December 2026)
+
+- **Context:** Z asked for brief sending instructions, a table from text to Morse, one from Morse to text, and a decoding tree, at the end of the page.
+- **Options:** (a) write the tables and tree by hand in the HTML; (b) make them in the script from `CODE`; (c) a picture of the tree.
+- **Decision:** (b). The tables are lists made with `textContent`; the tree is drawn as SVG elements with `createElementNS`, left to right (one column per symbol, dot up, dash down), which fits a phone screen. The tree shows the 27 letters and 10 digits; the signs are in the tables, as they would make it twice as tall. Nothing is fetched, and the policy needs no change.
+- **Trade-offs:** About 55 more lines of script. Without JavaScript the reference is empty, but so is the rest of the page.

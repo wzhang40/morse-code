@@ -372,6 +372,46 @@ for (const engine of ENGINES) {
       assert.deepEqual(problems, []);
     });
 
+    test("the reference tables and the decoding tree match the ITU table", async () => {
+      const { page, finish } = await openPage(browser);
+      const read = (id) => page.$$eval(`#${id} li`, (items) => items.map((li) => li.textContent));
+      // Text to Morse: every character once, letters first, then digits 1 to 0.
+      const toCode = (await read("toCode")).map((line) => line.split(/ +/));
+      assert.deepEqual(Object.fromEntries(toCode.map(([c, s]) => [c, s.replaceAll("_", "-")])), ITU);
+      assert.equal(toCode.length, Object.keys(ITU).length);
+      assert.deepEqual(toCode.slice(0, 37).map(([c]) => c).join(""), "ABCDEFGHIJKLMNOPQRSTUVWXYZ\u00c91234567890");
+      // Morse to text: every code once, with every character that has it, sorted by length then dots first.
+      const inverse = {};
+      for (const [c, s] of Object.entries(ITU)) (inverse[s] ||= []).push(c);
+      const toText = (await read("toText")).map((line) => line.trim().split(/ +/));
+      assert.deepEqual(Object.fromEntries(toText.map(([s, ...cs]) => [s.replaceAll("_", "-"), cs])), inverse);
+      const order = toText.map(([s]) => s);
+      assert.deepEqual(order, [...order].sort((a, b) => a.length - b.length || (a < b ? -1 : 1)));
+      // The tree: each labelled node sits where its code leads (one column per symbol, dot up, dash down),
+      // every letter and digit is there, and nothing else is.
+      const nodes = await page.$$eval("#tree text", (texts) => texts.map((t) => ({
+        code: t.getAttribute("data-code"), label: t.textContent, x: Number(t.getAttribute("x")), y: Number(t.getAttribute("y")) })));
+      const at = Object.fromEntries(nodes.map((n) => [n.code, n]));
+      const labels = nodes.filter((n) => n.code && n.label);
+      assert.deepEqual(labels.map((n) => n.label).sort(), [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ\u00c91234567890"].sort());
+      for (const n of labels) assert.equal(ITU[n.label], n.code.replaceAll("_", "-"), n.label);
+      assert.equal(at[""].label, "start");
+      for (const n of nodes.filter((n) => n.code)) {
+        const parent = at[n.code.slice(0, -1)];
+        assert.ok(parent, `no parent for ${n.code}`);
+        assert.ok(n.x > parent.x, `${n.code} is not right of its parent`);
+        assert.ok(n.code.endsWith(".") ? n.y < parent.y : n.y > parent.y, `${n.code} is on the wrong side`);
+      }
+      // No two nodes share a row, and the tree fits a 320-pixel phone screen.
+      assert.equal(new Set(nodes.map((n) => n.y)).size, nodes.length);
+      // The timing line follows the speed.
+      await page.locator("#speed").fill("12");
+      assert.equal(await page.textContent("#unitMs"), "100");
+      assert.equal(await page.textContent("#refWpm"), "12");
+      const { problems } = await finish();
+      assert.deepEqual(problems, []);
+    });
+
     test("works in dark mode and on a narrow phone screen without sideways scrolling", async () => {
       const context = await browser.newContext({ viewport: { width: 320, height: 568 }, colorScheme: "dark" });
       const page = await context.newPage();

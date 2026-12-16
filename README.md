@@ -12,6 +12,8 @@ Live: https://wzhang40.github.io/morse-code/ (or download `index.html` and open 
 
 Type in the Text box. The code appears below it as you type: `.` for a dot, `_` for a dash, a space between letters and ` / ` between words. Choose a speed, then press **Play sound** or **Flash screen**. Press the same button again (it now says **Stop sound**) to stop the sound; tap the screen or press any key to stop the flashing.
 
+**Reference.** Below the buttons are brief sending instructions (the timing of dots, dashes and gaps, with the length of one unit at the chosen speed), a table from text to Morse, a table from Morse to text (sorted by length, dots first), and a decoding tree for letters and digits: start at the left, go up for a dot and down for a dash. All of it is made from the same table the page sends with.
+
 **Flash warning.** Flash screen turns the whole screen white and black. It flashes at most 3 times a second, the limit in the Web Content Accessibility Guidelines (WCAG 2.3.1) for flashing that can trigger seizures, so it plays no faster than 7 words per minute whatever speed is chosen. If flashing lights affect you, use the sound or the dots and dashes instead.
 
 ## Limits
@@ -38,6 +40,7 @@ Every check here runs on computers anyone can use: this project's own test compu
 | The code shown for typed text is right, and unknown characters are named | Tested automatically in Chrome for Testing 158 on 15 December 2026: every character of the table, and 10 hand-picked texts (spaces, line breaks, curly quotes, Chinese, emoji, HTML-looking text) |
 | The sound is the right code, timing and pitch | Tested automatically at 5, 15 and 30 words per minute: the WAV file is decoded beep by beep, back into dots and dashes, and compared with an independent encoder; every beep and gap is within 3% of its length in units, and the pitch is within 10 Hz of 600 |
 | The flashes are the right code and timing, and never faster than 3 a second | Tested automatically at 5 and 30 words per minute with a fake clock: every change of the screen is recorded and decoded in the same way |
+| The reference tables and the decoding tree match the ITU table | Tested automatically in Chrome for Testing 158 on 16 December 2026: both tables are read back from the page and compared with `tests/itu-m1677-1.json`, and every node of the tree is checked to sit one column right of its parent, above it for a dot and below for a dash. Three faults put in on purpose (tree branches swapped, dashes sorted first, one digit left out of the tree) each made the test fail |
 | Loads nothing and sends nothing, from a file or a web server | Tested automatically |
 | When the browser refuses to play the sound, the page says so and the rest still works | Simulated automatically (playing made to fail). Not tried in Lockdown Mode on a device |
 | The tests catch real faults | Five faults put in on purpose, and each made the tests fail: a 5-unit word gap, no flash speed limit, a wrong code for `(`, a 700 Hz tone, and no silence at the ends of the sound |
