@@ -23,17 +23,17 @@ The browser reads this before anything else and enforces it:
 
 ## 3. The page
 
-**Lines 35-37: the text box**
+**Lines 39-41: the text box**
 
 ```html
 <label for="text">Text</label>
 <textarea id="text" rows="3" maxlength="200" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" writingsuggestions="false"></textarea>
-<p class="note"><span id="count">0</span> / 200 characters. Letters A-Z, digits and . , : ? ' - / ( ) " = + @ &#233; &#215;</p>
+<p class="note"><span id="count">0</span> / 200 characters. Letters A-Z, digits and . , : ? ' - / ( ) " = + @ &#233; &#215;. Letters in &lt; &gt;, such as &lt;SOS&gt;, are sent as one signal.</p>
 ```
 
 `maxlength` makes the browser itself stop typing and pasting past 200 characters. Spell-check, autocomplete, autocorrect and writing suggestions are off: some browsers send text to a server to check it, and Morse text doesn't need correcting. The note lists every character that has a code.
 
-**Lines 47-67: the warning, the decoder, the reference, the sound player and the flash panel**
+**Lines 52-80: the warning, the emergency signals, the decoder, the reference, the sound player and the flash panel**
 
 ```html
 <p class="note">Flash warning: the whole screen turns white and black. It flashes at most 3 times a second, ...</p>
@@ -42,11 +42,11 @@ The browser reads this before anything else and enforces it:
 <div id="flash" hidden></div>
 ```
 
-The warning is next to the button, so it is read before flashing starts. The `<audio>` element is the browser's ordinary sound player; the page never uses the Web Audio programming interface, which iPhone Lockdown Mode turns off. The flash panel is hidden until used; its style (lines 20-21) makes it cover the whole window, black, or white with the class `on`.
+The warning is next to the button, so it is read before flashing starts. The `<audio>` element is the browser's ordinary sound player; the page never uses the Web Audio programming interface, which iPhone Lockdown Mode turns off. The flash panel is hidden until used; its style (lines 24-25) makes it cover the whole window, black, or white with the class `on`.
 
 ## 4. Settings
 
-**Lines 74-79: the numbers that set the limits**
+**Lines 87-92: the numbers that set the limits**
 
 ```js
 const MAX_CHARACTERS = 200;  // the most characters of text, also the text box's maxlength
@@ -64,7 +64,7 @@ The tests read these lines, and check that the README states the same numbers.
 
 ## 5. The code table
 
-**Lines 82-95: every character, and its dots and dashes**
+**Lines 95-108: every character, and its dots and dashes**
 
 ```js
 // The code for each character, from Recommendation ITU-R M.1677-1, section 1.1.
@@ -82,17 +82,25 @@ const SAME_AS = { '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"' };
 
 ## 6. From text to code
 
-**Lines 110-122: `encode` splits the text into words, and each word into letters' codes**
+**Lines 125-145: `encode` splits the text into words, and each word into letters' codes**
 
 ```js
 function encode(input) {
   const words = [];
   const skipped = new Set();
+  const codeOf = character => {
+    const symbols = CODE[SAME_AS[character] || character];
+    if (!symbols) skipped.add(character);
+    return symbols || '';
+  };
   for (const part of input.toUpperCase().split(/\s+/)) {
     const letters = [];
-    for (const character of part) { // for...of steps through whole characters, emoji included
-      const symbols = CODE[SAME_AS[character] || character];
-      if (symbols) letters.push(symbols); else skipped.add(character);
+    // Each piece is a group in angle brackets, or one whole character (emoji included, thanks to the u flag).
+    for (const piece of part.match(/<[^<>]+>|[\s\S]/gu) || []) {
+      const symbols = piece.length > 2 && piece.startsWith('<')
+        ? [...piece.slice(1, -1)].map(codeOf).join('')
+        : codeOf(piece);
+      if (symbols) letters.push(symbols);
     }
     if (letters.length) words.push(letters);
   }
@@ -100,9 +108,9 @@ function encode(input) {
 }
 ```
 
-`toUpperCase()` turns `é` into `É` too. `split(/\s+/)` splits at any run of spaces, tabs or line breaks, so several spaces count as one word gap. A character with no code goes in `skipped` (a `Set`, so each is listed once), and a word with no codes at all is dropped, so it doesn't leave a double gap.
+`toUpperCase()` turns `é` into `É` too. `split(/\s+/)` splits at any run of spaces, tabs or line breaks, so several spaces count as one word gap. Each word is then cut into pieces by `match`: either a group in angle brackets, such as `<SOS>`, or a single character (the `u` flag keeps emoji whole). A group's letters are joined with no gap at all, so `<SOS>` becomes the one signal `...___...`, as the distress signal is sent; radio operators write such run-together signals with angle brackets or a line over the letters. A `<` with no matching `>` is just a character with no code. A character with no code goes in `skipped` (a `Set`, so each is listed once), and a word with no codes at all is dropped, so it doesn't leave a double gap.
 
-**Lines 124-129: `shown`, for naming characters in a message**
+**Lines 147-152: `shown`, for naming characters in a message**
 
 ```js
 // A character as it can be shown in a message: invisible ones (spaces of other kinds, joiners,
@@ -115,7 +123,7 @@ function shown(character) {
 
 Some characters can't be seen: a zero-width space (U+200B), a soft hyphen (U+00AD), the marker that asks for an emoji's colour form (U+FE0F). Listed as they are, they would show as blanks. `\p{C}`, `\p{M}` and `\p{Z}` are Unicode's categories of control and format characters, marks such as accents, and separators; any character in them is named by its number in Unicode, as written in the [Unicode Standard](https://www.unicode.org/charts/).
 
-**Lines 132-134: `codeText` writes the code as text**
+**Lines 155-157: `codeText` writes the code as text**
 
 ```js
 function codeText(words) {
@@ -123,7 +131,7 @@ function codeText(words) {
 }
 ```
 
-**Lines 138-151: `timeline` turns the code into timed steps**
+**Lines 161-174: `timeline` turns the code into timed steps**
 
 ```js
 function timeline(words) {
@@ -146,7 +154,7 @@ Each step is `[on, units]`. For "SO": `[true,1] [false,1] [true,1] [false,1] [tr
 
 ## 7. Sound
 
-**Lines 161-188: `wav` builds a WAV sound file in memory**
+**Lines 184-211: `wav` builds a WAV sound file in memory**
 
 ```js
 function wav(steps, unit) {
@@ -174,13 +182,13 @@ function wav(steps, unit) {
 }
 ```
 
-A WAV file is a 44-byte header followed by the samples. The header (lines 167-172) says: "RIFF" and the file's size, "WAVE", a "fmt " section (format 1 = plain samples, 1 channel, 8000 samples a second, 2 bytes per sample, 16 bits), and a "data" section with its size. This follows Microsoft's [WAVE format](https://learn.microsoft.com/en-us/windows/win32/multimedia/waveformatex); numbers are stored lowest byte first (`true`).
+A WAV file is a 44-byte header followed by the samples. The header (lines 190-195) says: "RIFF" and the file's size, "WAVE", a "fmt " section (format 1 = plain samples, 1 channel, 8000 samples a second, 2 bytes per sample, 16 bits), and a "data" section with its size. This follows Microsoft's [WAVE format](https://learn.microsoft.com/en-us/windows/win32/multimedia/waveformatex); numbers are stored lowest byte first (`true`).
 
 The file starts and ends with one unit of silence (the `2` in `units`, and `at = 1`), so the first beep isn't cut by a slow-starting speaker. Every sample of silence is 0, because a new buffer is all zeros. For each beep, each sample is a sine wave at 600 Hz, at 16000 out of the 32767 a 16-bit sample allows (about half volume, never clipped). Starting a tone at full loudness makes a click, so the first and last 5 ms rise and fall along half a cosine curve. Start and end samples are rounded from units, so rounding never adds up along a long message.
 
 Why a whole file, and not beeps started one by one: the browser plays a file at an exact, steady rate, so every gap is exact. Starting separate sounds on time is unreliable, especially on iPhones (see `DECISIONS.md`, D2).
 
-**Lines 211-224: Play sound**
+**Lines 234-250: Play sound**
 
 ```js
 playButton.addEventListener('click', () => {
@@ -188,8 +196,11 @@ playButton.addEventListener('click', () => {
   const words = update();
   if (!words.length) { message.textContent = 'Type some text first'; return; }
   stopFlash();
-  soundUrl = URL.createObjectURL(wav(timeline(words), unitMs(Number(speed.value))));
+  // To repeat, the file ends with 5 more units of silence: with the unit at each end, 7 units, a word gap.
+  const steps = repeat.checked ? timeline(words).concat([[false, 5]]) : timeline(words);
+  soundUrl = URL.createObjectURL(wav(steps, unitMs(Number(speed.value))));
   audio.src = soundUrl;
+  audio.loop = repeat.checked;
   playButton.textContent = 'Stop sound';
   audio.play().catch(error => {
     stopSound();
@@ -199,11 +210,13 @@ playButton.addEventListener('click', () => {
 audio.addEventListener('ended', stopSound);
 ```
 
-`URL.createObjectURL` gives the in-memory file a `blob:` address that only this page can use, which the policy's `media-src blob:` allows. `stopSound` (lines 204-210) stops the player and releases the memory with `URL.revokeObjectURL`. If the browser refuses to play (Lockdown Mode refuses WAV), the error's name is shown and the page goes back to its ready state.
+`URL.createObjectURL` gives the in-memory file a `blob:` address that only this page can use, which the policy's `media-src blob:` allows. `stopSound` (lines 227-233) stops the player and releases the memory with `URL.revokeObjectURL`. If the browser refuses to play (Lockdown Mode refuses WAV), the error's name is shown and the page goes back to its ready state.
+
+With **Repeat** ticked, the player's `loop` setting plays the file again and again until Stop sound is pressed. The file then ends with 5 extra units of silence: with the one unit at each end, that makes 7 units between passes, the gap between words.
 
 ## 8. Flashing
 
-**Lines 246-258: Flash screen**
+**Lines 274-288: Flash screen**
 
 ```js
 flashButton.addEventListener('click', () => {
@@ -214,21 +227,24 @@ flashButton.addEventListener('click', () => {
   let end = LEAD_IN_MS;
   flashSteps = [[end, false]];
   for (const [on, n] of timeline(words)) flashSteps.push([end += n * unit, on]);
-  flashSteps.push([end + LEAD_IN_MS, false]);
+  // Repeating: a 7-unit word gap, then the message again. Otherwise, a second of black, then stop.
+  flashSteps.push([end += repeat.checked ? 7 * unit : LEAD_IN_MS, false]);
+  flashCycle = repeat.checked ? end - LEAD_IN_MS : 0;
   flash.hidden = false;
   flashStart = performance.now();
   frameRequest = requestAnimationFrame(flashFrame);
 });
 ```
 
-The speed is capped at `FLASH_MAX_WPM` here, the one place the flash speed is set. The steps become a list of end times in milliseconds, with one second of black before and after, so the eye has time to find the screen.
+The speed is capped at `FLASH_MAX_WPM` here, the one place the flash speed is set. The steps become a list of end times in milliseconds, with one second of black first, so the eye has time to find the screen. Without Repeat, one more second of black ends it. With Repeat, a 7-unit gap ends each pass, and `flashCycle` holds the length of one pass.
 
-**Lines 238-245: `flashFrame`, once per frame the screen draws**
+**Lines 265-273: `flashFrame`, once per frame the screen draws**
 
 ```js
 function flashFrame(now) {
   if (!flashSteps) return;
-  const t = now - flashStart;
+  let t = now - flashStart;
+  if (flashCycle && t >= LEAD_IN_MS) t = LEAD_IN_MS + (t - LEAD_IN_MS) % flashCycle;
   const step = flashSteps.find(([end]) => t < end);
   if (!step) { stopFlash(); return; }
   flash.classList.toggle('on', step[1]);
@@ -236,11 +252,13 @@ function flashFrame(now) {
 }
 ```
 
-`requestAnimationFrame` calls a function just before the screen next draws (usually 60 times a second, so within about 17 ms). Each time, the step is looked up by the time since the start, so a late frame never pushes the rest of the message back. Tapping the panel, pressing any key, starting the sound, or switching away all call `stopFlash` (lines 259-261).
+`requestAnimationFrame` calls a function just before the screen next draws (usually 60 times a second, so within about 17 ms). Each time, the step is looked up by the time since the start, so a late frame never pushes the rest of the message back. When repeating, the time after the lead-in is taken modulo one pass (`%`, the remainder), so the passes follow each other exactly, and the gap between them is a full word gap: the limit of 3 flashes a second holds across the join too. Tapping the panel, pressing any key, starting the sound, or switching away all call `stopFlash` (lines 289-293). Switching away does not stop the sound, so a repeating signal keeps sounding with the screen locked.
+
+**Emergency signals.** Each button in the Emergency signals list (lines 53-60) carries its message in a `data-text` attribute. A click puts that text in the Text box, updates the code, and scrolls the Play and Flash buttons into view (lines 299-306). The messages are standard ones: `<SOS>` is the distress signal, sent as one signal `...___...`, and `XXX` and `TTT` are the urgency and safety signals, each sent as three letters (see [SOS on Wikipedia](https://en.wikipedia.org/wiki/SOS) and the [EU's Standardised European Rules of the Air, Appendix 1](https://regulatorylibrary.caa.co.uk/923-2012/Content/Regs/03800_1._DISTRESS_AND_URGENCY_SIGNALS.htm)). The others are plain words.
 
 ## 9. The reference at the bottom
 
-**Lines 55-65: the headings and the empty places the script fills**
+**Lines 68-78: the headings and the empty places the script fills**
 
 ```html
 <h2>How to send</h2>
@@ -255,7 +273,7 @@ function flashFrame(now) {
 
 The sending instructions are plain text, and `update()` keeps the speed and the unit length in them current. The two lists and the tree are made by the script from `CODE`, so they can never disagree with the code the page sends.
 
-**Lines 277-286: the two tables**
+**Lines 318-327: the two tables**
 
 ```js
 // Letters, then digits 1 to 0, then signs. (Object.entries would put the digits first.)
@@ -270,9 +288,9 @@ const codes = [...byCode.keys()].sort((a, b) => a.length - b.length || (a < b ? 
 listPairs(document.getElementById('toText'), codes.map(symbols => [symbols.padEnd(7), byCode.get(symbols).join(' ')]));
 ```
 
-JavaScript lists keys that look like whole numbers before all others, so the order is spelled out. `listPairs` (lines 270-276) makes one list item per pair, with `textContent`, padded with spaces so the columns line up in a monospace font. The CSS `columns: 8rem` (line 24) flows the list into as many columns as fit the screen, and `letter-spacing: 0.25em` puts a gap after every character, so that dashes (`_`), which fill the whole width of their place in a monospace font, don't run together into one line. Sorting codes by length, then with `.` before `_`, puts them in the order of the tree read from top to bottom, level by level: E, T, then I, A, N, M, and so on.
+JavaScript lists keys that look like whole numbers before all others, so the order is spelled out. `listPairs` (lines 311-317) makes one list item per pair, with `textContent`, padded with spaces so the columns line up in a monospace font. The CSS `columns: 8rem` (line 28) flows the list into as many columns as fit the screen, and `letter-spacing: 0.25em` puts a gap after every character, so that dashes (`_`), which fill the whole width of their place in a monospace font, don't run together into one line. Sorting codes by length, then with `.` before `_`, puts them in the order of the tree read from top to bottom, level by level: E, T, then I, A, N, M, and so on.
 
-**Lines 293-303: placing the tree's nodes**
+**Lines 334-344: placing the tree's nodes**
 
 ```js
 const named = new Map(entries.slice(0, 37).map(([c, s]) => [s, c])); // the 27 letters and 10 digits
@@ -290,7 +308,7 @@ let rows = 0;
 
 The tree is a binary tree: from each node, a dot leads to one child and a dash to the other. A node's column is the number of symbols in its code. Its row comes from visiting the tree in order: first everything reached by a dot (drawn above), then the node itself, then everything reached by a dash (drawn below). So every node has a row of its own and sits between its two branches. Nodes that are only a step on the way (such as `.._._`, on the way to nothing among letters and digits) are not drawn; nodes like `..__` that lead somewhere but name nothing are drawn as small rings without a label. `TOP` leaves room above the tree for the legend.
 
-**Lines 310-327: marking each branch, and the legend**
+**Lines 351-368: marking each branch, and the legend**
 
 ```js
 // A dot or a dash, drawn as a filled round dot or a short bar, centred on (x, y).
@@ -305,13 +323,15 @@ mark('_', 16, 36);
 draw('text', { x: 28, y: 36 }, 'dash: branch down');
 ```
 
-Each branch is a line from a node to its parent, with its symbol drawn in the middle: a filled round dot for a dot, a bar four times as long as it is thick for a dash. The legend at the top left shows both, so the tree can be read on its own. Nodes are drawn as hollow rings, so they can't be mistaken for dots. Everything is an SVG element made with `createElementNS` (`draw`, lines 304-309), and named with `textContent`. The signs are left out of the tree to keep it narrow enough for a phone; they are in the tables.
+Each branch is a line from a node to its parent, with its symbol drawn in the middle: a filled round dot for a dot, a bar four times as long as it is thick for a dash. The legend at the top left shows both, so the tree can be read on its own. Nodes are drawn as hollow rings, so they can't be mistaken for dots. Everything is an SVG element made with `createElementNS` (`draw`, lines 345-350), and named with `textContent`. The signs are left out of the tree to keep it narrow enough for a phone; they are in the tables.
 
 ## 10. Decoding
 
-**Lines 339-359: `decode`, dots and dashes back into text**
+**Lines 380-402: `decode`, dots and dashes back into text**
 
 ```js
+// Signals sent as one, which are not in the table: SOS ('...___...').
+const SIGNALS = new Map([[encode('<SOS>').words[0][0], '<SOS>']]);
 const SAME_SYMBOLS = { '-': '_', '\u2026': '...', '\u2014': '__', '\u2013': '_' };
 ...
 function decode(input) {
@@ -323,7 +343,7 @@ function decode(input) {
     const letters = word.trim().split(/\s+/).filter(Boolean).map(letter => {
       for (const c of letter.replace(/[._]/g, '')) wrong.add(c);
       if (/[^._]/.test(letter)) return '?';
-      const characters = byCode.get(letter);
+      const characters = byCode.get(letter) || (SIGNALS.has(letter) ? [SIGNALS.get(letter)] : null);
       if (!characters) unknown.add(letter);
       return characters ? characters[0] : '?';
     });
@@ -337,9 +357,9 @@ This is the encoder run backwards, in three steps:
 
 1. **Tidy the symbols.** `-` becomes `_`, so either dash works. iPhones change punctuation as it is typed ("smart punctuation"): three dots become one ellipsis character (U+2026) and two hyphens a long dash (U+2014), so those are turned back. A medium dash (U+2013) counts as one dash.
 2. **Split.** A `/` or a new line, with any spaces around it, ends a word; spaces inside a word separate letters. Empty words (from `//` or blank lines) are dropped.
-3. **Look up each letter** in `byCode`, the Morse to text table made for the reference (section 9). A letter with anything but dots and dashes in it becomes `?`, and the odd characters are collected; a pattern with no character, such as eight dots (the ITU's "error" signal), also becomes `?`. `_.._` names both X and ×, and `characters[0]` is X, as letters come first in the table.
+3. **Look up each letter** in `byCode`, the Morse to text table made for the reference (section 9). A letter with anything but dots and dashes in it becomes `?`, and the odd characters are collected; a pattern with no character, such as eight dots (the ITU's "error" signal), also becomes `?`. `_.._` names both X and ×, and `characters[0]` is X, as letters come first in the table. `...___...` is not in the table: it is SOS sent as one signal, so `SIGNALS` turns it into `<SOS>`, the way the encoder writes it.
 
-`updateDecoded` (lines 360-368) shows the text with `textContent` and names what became `?`, using `shown` for invisible characters. The page never runs or shows the typed text as HTML: `<b>` is just three characters that aren't dots or dashes.
+`updateDecoded` (lines 403-411) shows the text with `textContent` and names what became `?`, using `shown` for invisible characters. The page never runs or shows the typed text as HTML: `<b>` is just three characters that aren't dots or dashes.
 
 ## 11. How to verify it yourself
 
@@ -349,7 +369,7 @@ This is the encoder run backwards, in three steps:
 
 ## 12. How to change it
 
-- **Pitch, flash lead-in or length limit:** change the setting on lines 74-79. For the length, also change `maxlength` and the note on lines 36-37.
-- **Use `-` for a dash:** change the `_` in the table (lines 85-92). The tests compare with `-` after turning `_` into `-`, so update `page.test.mjs` and `browser.test.mjs` too.
-- **Add a character:** add it to `CODE` and to the note on line 37, and to `tests/itu-m1677-1.json` if it is in the standard. Characters outside the standard should be recorded as a decision.
+- **Pitch, flash lead-in or length limit:** change the setting on lines 87-92. For the length, also change `maxlength` and the note on lines 40-41.
+- **Use `-` for a dash:** change the `_` in the table (lines 98-105). The tests compare with `-` after turning `_` into `-`, so update `page.test.mjs` and `browser.test.mjs` too.
+- **Add a character:** add it to `CODE` and to the note on line 41, and to `tests/itu-m1677-1.json` if it is in the standard. Characters outside the standard should be recorded as a decision.
 - After any change: `node tests/page-check.mjs index.html --fix-fingerprints`, then update this file's line numbers, then `npm test` and `npm run test:browser`.

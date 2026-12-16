@@ -513,6 +513,109 @@ for (const engine of ENGINES) {
       await finish();
     });
 
+    test("each emergency button fills in its message; <SOS> is one signal with no gaps, and decodes back", async () => {
+      const { page, finish } = await openPage(browser);
+      const expected = {
+        "<SOS>": "...---...", XXX: reference("XXX"), TTT: reference("TTT"), HELP: reference("HELP"),
+        INJURED: reference("INJURED"), "NEED WATER": reference("NEED WATER"), LOST: reference("LOST"), "ALL OK": reference("ALL OK"),
+      };
+      const buttons = page.locator("#emergency button");
+      assert.equal(await buttons.count(), Object.keys(expected).length);
+      for (const [label, code] of Object.entries(expected)) {
+        await page.click(`#emergency button:text-is("${label}")`);
+        assert.equal(await page.inputValue("#text"), label);
+        assert.equal(await page.textContent("#code"), code.replaceAll("-", "_"), label);
+        assert.equal(await page.textContent("#message"), "");
+      }
+      // Run-together groups in general, and odd brackets.
+      for (const [input, code, message] of [
+        ["<AR> <SK>", "._._. / ..._._", ""],
+        ["a<b", "._ _...", "No Morse code for: < (left out)"],
+        ["<s#s>", "......", "No Morse code for: # (left out)"],
+      ]) {
+        await type(page, input);
+        assert.equal(await page.textContent("#code"), code, input);
+        assert.equal(await page.textContent("#message"), message, input);
+      }
+      await page.fill("#morseIn", "...___... / ... ___ ...");
+      assert.equal(await page.textContent("#decoded"), "<SOS> SOS");
+      // The sound of <SOS>: nine beeps, no letter gaps.
+      await type(page, "<SOS>", 20);
+      await page.click("#play");
+      const { header, samples } = await lastSound(page);
+      await page.click("#play");
+      assert.equal(decodeRuns(runs(samples, header.rate), header.rate * 1.2 / 20), "...---...");
+      const { problems } = await finish();
+      assert.deepEqual(problems, []);
+    });
+
+    test("Repeat: the sound loops with a word gap between passes, and the button stops it", async () => {
+      const { page, finish } = await openPage(browser);
+      await type(page, "SOS", 20);
+      await page.check("#repeat");
+      await page.click("#play");
+      assert.equal(await page.evaluate(() => document.getElementById("audio").loop), true);
+      const { header, samples } = await lastSound(page);
+      const unitLength = header.rate * 1.2 / 20;
+      const list = runs(samples, header.rate);
+      assert.equal(decodeRuns(list, unitLength), "... --- ...");
+      // Silence at the start and the end add up to the 7-unit gap between words.
+      assert.ok(Math.abs((list[0][1] + list.at(-1)[1]) / unitLength - 7) < 0.05, `gap ${(list[0][1] + list.at(-1)[1]) / unitLength} units`);
+      await page.waitForTimeout(200);
+      assert.equal(await page.textContent("#play"), "Stop sound");
+      await page.click("#play");
+      assert.equal(await page.textContent("#play"), "Play sound");
+      assert.equal(await page.evaluate(() => document.getElementById("audio").paused), true);
+      // Changing Repeat while playing stops the sound, so the new choice takes effect at the next Play.
+      await page.click("#play");
+      await page.uncheck("#repeat");
+      assert.equal(await page.textContent("#play"), "Play sound");
+      await page.click("#play");
+      assert.equal(await page.evaluate(() => document.getElementById("audio").loop), false);
+      await page.click("#play");
+      await finish();
+    });
+
+    test("Repeat: flashing loops with a word gap, stays under 3 flashes a second, and a tap stops it", async () => {
+      const { page, finish } = await openPage(browser, { clock: true });
+      await type(page, "<SOS>", 30);
+      await page.check("#repeat");
+      await page.evaluate(() => {
+        window.__changes = [];
+        const panel = document.getElementById("flash");
+        new MutationObserver(() => window.__changes.push([performance.now(), !panel.hidden && panel.classList.contains("on"), panel.hidden]))
+          .observe(panel, { attributes: true });
+      });
+      const startedAt = await page.evaluate(() => performance.now());
+      await page.click("#flashButton");
+      const unit = 1200 / FLASH_MAX_WPM;
+      const pass = (6 * 1 + 3 * 3 + 8 + 7) * unit; // 6 dots, 3 dashes, 8 gaps of 1 unit, then the 7-unit word gap
+      await page.clock.runFor(LEAD_IN_MS + 3 * pass - 3 * unit); // stop in the gap after the third pass
+      assert.equal(await page.isVisible("#flash"), true, "still flashing after three passes");
+      const seen = [];
+      for (const [t, on, hidden] of await page.evaluate(() => window.__changes)) {
+        const state = hidden ? "gone" : on ? "white" : "black";
+        if (seen.at(-1)?.[1] !== state) seen.push([t - startedAt, state]);
+      }
+      const frame = 1000 / 60 + 1;
+      let out = "";
+      for (let i = 1; i < seen.length - 1; i++) {
+        const ms = seen[i + 1][0] - seen[i][0];
+        const n = Math.round(ms / unit);
+        assert.ok(Math.abs(ms - n * unit) <= frame, `${seen[i][1]} for ${ms} ms`);
+        out += seen[i][1] === "white" ? { 1: ".", 3: "-" }[n] : { 1: "", 3: " ", 7: " / " }[n];
+      }
+      assert.equal(out, "...---... / ...---... / ...---...");
+      const whites = seen.filter(([, s]) => s === "white").map(([t]) => t);
+      for (let i = 3; i < whites.length; i++) assert.ok(whites[i] - whites[i - 3] > 1000, `4 flashes within ${whites[i] - whites[i - 3]} ms`);
+      await page.click("#flash");
+      assert.equal(await page.isHidden("#flash"), true);
+      await page.clock.runFor(5000);
+      assert.equal(await page.isHidden("#flash"), true);
+      const { problems } = await finish();
+      assert.deepEqual(problems, []);
+    });
+
     test("works in dark mode and on a narrow phone screen without sideways scrolling", async () => {
       const context = await browser.newContext({ viewport: { width: 320, height: 568 }, colorScheme: "dark" });
       const page = await context.newPage();

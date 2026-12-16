@@ -55,3 +55,10 @@ Major decisions in this project, newest last. Small, obvious choices don't need 
 - **Options:** for the tables, (a) letter spacing, (b) a different dash character such as `−`, (c) a space between symbols in the text; for the tree, (d) a mark on each branch and a legend, (e) dotted and dashed lines.
 - **Decision:** (a), `letter-spacing: 0.25em` on the tables and on the encoder's output: it changes only how the code looks, so `_` stays as asked and copied text is unchanged. (d), a filled round dot or a bar in the middle of each branch, nodes drawn as hollow rings so they don't look like dots, and a legend at the top left.
 - **Trade-offs:** The tables are wider: two columns on a phone instead of three.
+
+## D9. Emergency signals and Repeat (16 December 2026)
+
+- **Context:** Z asked for SOS and other emergency messages, and a loop, so no separate SOS app is needed.
+- **Options:** for SOS, (a) send it as the letters S O S with letter gaps, as plain text would; (b) as one signal `...___...`, the standard form, written `<SOS>` with the radio operators' angle-bracket notation for run-together signals. For looping sound, (c) start the file again in code; (d) the player's own `loop`. When the page is hidden, (e) stop everything, as before; (f) stop only the flashing.
+- **Decision:** (b), with `<...>` working for any letters, and the decoder reading `...___...` back as `<SOS>`. The list has the three standard signals (SOS distress, XXX urgency, TTT safety) and five plain-word messages. (d), with silence at the end of the file making a 7-unit gap between passes; flashing repeats the same way, so its limit of 3 flashes a second holds. (f): a repeating distress sound is most useful when it goes on with the screen locked; flashing can't be seen then anyway.
+- **Trade-offs:** No screen wake lock (it would be a new permission); the README tells people to lengthen auto-lock. Sound that goes on when the page is hidden must be stopped by the button or the media controls. Revisit the wake lock if flashing a long signal turns out to need it.

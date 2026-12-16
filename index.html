@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wQpm8gDP7U3B2T56TKw2OX6hysNZSPlU2DwO776vdTQ='; style-src 'sha256-l26Zxdq5ecgXEZR2R5a2pV6GdTghcdEGrMt+D7FGdcQ='; media-src blob:; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-AFyhkFuMBjTFnA9WqfgUz5Q0H/lDKjuZpApLDtkKEw0='; style-src 'sha256-YA5FHmBJQ9c4aaChXKLbKWReO8o+ZP71VteLvrB30pc='; media-src blob:; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Morse Code</title>
@@ -10,6 +10,10 @@
 body { max-width: 40rem; margin: 0 auto; padding: 1rem; background: Canvas; color: CanvasText; font: 1rem system-ui, sans-serif; }
 h1 { font-size: 1.25rem; margin: 0 0 0.75rem; }
 label, p { display: block; margin: 0.75rem 0 0.25rem; }
+label.inline { display: inline; margin: 0; white-space: nowrap; }
+.emergency { margin: 0; padding: 0; list-style: none; }
+.emergency li { margin: 0.5rem 0; }
+.emergency button { font: 1rem ui-monospace, monospace; padding: 0.25rem 0.6rem; margin: 0.15rem 0.25rem 0.15rem 0; }
 textarea { box-sizing: border-box; width: 100%; font: 1rem system-ui, sans-serif; }
 #code { display: block; min-height: 3em; letter-spacing: 0.25em; margin: 0.25rem 0; padding: 0.25rem 0; font: 1.25rem ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 #speed { width: 12rem; vertical-align: middle; }
@@ -34,7 +38,7 @@ h2 { font-size: 1.1rem; margin: 2rem 0 0.5rem; }
 <h1>Morse Code</h1>
 <label for="text">Text</label>
 <textarea id="text" rows="3" maxlength="200" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" writingsuggestions="false"></textarea>
-<p class="note"><span id="count">0</span> / 200 characters. Letters A-Z, digits and . , : ? ' - / ( ) " = + @ &#233; &#215;</p>
+<p class="note"><span id="count">0</span> / 200 characters. Letters A-Z, digits and . , : ? ' - / ( ) " = + @ &#233; &#215;. Letters in &lt; &gt;, such as &lt;SOS&gt;, are sent as one signal.</p>
 <label for="code">Morse code</label>
 <output id="code" for="text"></output>
 <p id="message" class="note" role="status"></p>
@@ -43,8 +47,17 @@ h2 { font-size: 1.1rem; margin: 2rem 0 0.5rem; }
 <p>
 <button id="play" type="button">Play sound</button>
 <button id="flashButton" type="button">Flash screen</button>
+<label class="inline"><input id="repeat" type="checkbox"> Repeat until stopped</label>
 </p>
 <p class="note">Flash warning: the whole screen turns white and black. It flashes at most 3 times a second, so it plays no faster than 7 words per minute. Tap the screen or press any key to stop.</p>
+<h2>Emergency signals</h2>
+<p class="note">Tap one to put it in the Text box above, then press Play sound or Flash screen. Tick Repeat to keep sending it.</p>
+<ul id="emergency" class="emergency">
+<li><button type="button" data-text="&lt;SOS&gt;">&lt;SOS&gt;</button> Distress: grave and imminent danger, help needed now. Sent as one signal, with no gaps between the letters.</li>
+<li><button type="button" data-text="XXX">XXX</button> Urgency: a very urgent message about someone's safety, not yet distress.</li>
+<li><button type="button" data-text="TTT">TTT</button> Safety: an important safety warning follows.</li>
+<li><button type="button" data-text="HELP">HELP</button> <button type="button" data-text="INJURED">INJURED</button> <button type="button" data-text="NEED WATER">NEED WATER</button> <button type="button" data-text="LOST">LOST</button> <button type="button" data-text="ALL OK">ALL OK</button> Plain words, for anyone who reads Morse code.</li>
+</ul>
 <h2>Decode</h2>
 <label for="morseIn">Dots and dashes</label>
 <textarea id="morseIn" rows="3" maxlength="1500" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" writingsuggestions="false"></textarea>
@@ -102,19 +115,29 @@ const speed = document.getElementById('speed');
 const wpmLabel = document.getElementById('wpm');
 const playButton = document.getElementById('play');
 const flashButton = document.getElementById('flashButton');
+const repeat = document.getElementById('repeat');
 const audio = document.getElementById('audio');
 const flash = document.getElementById('flash');
 
 // Turns text into words of letters of Morse code: [['._', '_...'], ['__']].
 // Spaces and line breaks separate words. Characters with no code are collected in `skipped`.
+// Letters in angle brackets, such as <SOS>, are run together into one signal with no gaps: '...___...'.
 function encode(input) {
   const words = [];
   const skipped = new Set();
+  const codeOf = character => {
+    const symbols = CODE[SAME_AS[character] || character];
+    if (!symbols) skipped.add(character);
+    return symbols || '';
+  };
   for (const part of input.toUpperCase().split(/\s+/)) {
     const letters = [];
-    for (const character of part) { // for...of steps through whole characters, emoji included
-      const symbols = CODE[SAME_AS[character] || character];
-      if (symbols) letters.push(symbols); else skipped.add(character);
+    // Each piece is a group in angle brackets, or one whole character (emoji included, thanks to the u flag).
+    for (const piece of part.match(/<[^<>]+>|[\s\S]/gu) || []) {
+      const symbols = piece.length > 2 && piece.startsWith('<')
+        ? [...piece.slice(1, -1)].map(codeOf).join('')
+        : codeOf(piece);
+      if (symbols) letters.push(symbols);
     }
     if (letters.length) words.push(letters);
   }
@@ -213,8 +236,11 @@ playButton.addEventListener('click', () => {
   const words = update();
   if (!words.length) { message.textContent = 'Type some text first'; return; }
   stopFlash();
-  soundUrl = URL.createObjectURL(wav(timeline(words), unitMs(Number(speed.value))));
+  // To repeat, the file ends with 5 more units of silence: with the unit at each end, 7 units, a word gap.
+  const steps = repeat.checked ? timeline(words).concat([[false, 5]]) : timeline(words);
+  soundUrl = URL.createObjectURL(wav(steps, unitMs(Number(speed.value))));
   audio.src = soundUrl;
+  audio.loop = repeat.checked;
   playButton.textContent = 'Stop sound';
   audio.play().catch(error => {
     stopSound();
@@ -226,6 +252,7 @@ audio.addEventListener('ended', stopSound);
 // Flash: the screen is covered by a black panel that turns white for each 'on' step.
 let flashSteps = null; // [time it ends in ms, on] for each step, while flashing
 let flashStart = 0;
+let flashCycle = 0;    // when repeating, the length of one pass in ms (the lead-in is not repeated); 0 if not
 let frameRequest = 0;  // the next drawn frame asked for, so stopping can cancel it
 function stopFlash() {
   cancelAnimationFrame(frameRequest);
@@ -237,7 +264,8 @@ function stopFlash() {
 // so a late frame never delays the rest of the message.
 function flashFrame(now) {
   if (!flashSteps) return;
-  const t = now - flashStart;
+  let t = now - flashStart;
+  if (flashCycle && t >= LEAD_IN_MS) t = LEAD_IN_MS + (t - LEAD_IN_MS) % flashCycle;
   const step = flashSteps.find(([end]) => t < end);
   if (!step) { stopFlash(); return; }
   flash.classList.toggle('on', step[1]);
@@ -251,18 +279,31 @@ flashButton.addEventListener('click', () => {
   let end = LEAD_IN_MS;
   flashSteps = [[end, false]];
   for (const [on, n] of timeline(words)) flashSteps.push([end += n * unit, on]);
-  flashSteps.push([end + LEAD_IN_MS, false]);
+  // Repeating: a 7-unit word gap, then the message again. Otherwise, a second of black, then stop.
+  flashSteps.push([end += repeat.checked ? 7 * unit : LEAD_IN_MS, false]);
+  flashCycle = repeat.checked ? end - LEAD_IN_MS : 0;
   flash.hidden = false;
   flashStart = performance.now();
   frameRequest = requestAnimationFrame(flashFrame);
 });
 flash.addEventListener('click', stopFlash);
 document.addEventListener('keydown', () => { if (flashSteps) stopFlash(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { stopFlash(); stopSound(); } });
+// Flashing can't be seen from another tab or a locked screen, so it stops. Sound goes on, so a repeating
+// distress signal keeps sounding with the screen off; the Stop sound button or the device's media controls stop it.
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopFlash(); });
 
 text.maxLength = MAX_CHARACTERS; // the browser itself stops typing and pasting beyond this
 text.addEventListener('input', update);
 speed.addEventListener('input', () => { if (soundUrl) stopSound(); update(); });
+repeat.addEventListener('change', () => { if (soundUrl) stopSound(); });
+// The emergency buttons put their message in the text box.
+for (const button of document.querySelectorAll('#emergency button')) {
+  button.addEventListener('click', () => {
+    text.value = button.dataset.text;
+    update();
+    playButton.scrollIntoView({ block: 'center' }); // bring the code and the Play and Flash buttons into view
+  });
+}
 update();
 
 // The reference at the bottom of the page, all made from the CODE table, so it can't disagree with it.
@@ -336,6 +377,8 @@ tree.setAttribute('width', width);
 // Decoding: dots and dashes back into text, with the table above read the other way (byCode).
 // Where a code names two characters (X and the multiplication sign), the first, the letter, is used.
 // iPhones change typed punctuation by themselves: ... into an ellipsis, -- into a long dash.
+// Signals sent as one, which are not in the table: SOS ('...___...').
+const SIGNALS = new Map([[encode('<SOS>').words[0][0], '<SOS>']]);
 const SAME_SYMBOLS = { '-': '_', '\u2026': '...', '\u2014': '__', '\u2013': '_' };
 const morseIn = document.getElementById('morseIn');
 const decoded = document.getElementById('decoded');
@@ -349,7 +392,7 @@ function decode(input) {
     const letters = word.trim().split(/\s+/).filter(Boolean).map(letter => {
       for (const c of letter.replace(/[._]/g, '')) wrong.add(c);
       if (/[^._]/.test(letter)) return '?';
-      const characters = byCode.get(letter);
+      const characters = byCode.get(letter) || (SIGNALS.has(letter) ? [SIGNALS.get(letter)] : null);
       if (!characters) unknown.add(letter);
       return characters ? characters[0] : '?';
     });

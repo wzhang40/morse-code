@@ -16,7 +16,8 @@ This project follows https://github.com/wzhang40/workbench/blob/main/PRINCIPLES.
 - **Before every commit:** `npm test` passes, and `npm run test:browser` passes in every engine available. After editing the script or style block, run `node tests/page-check.mjs index.html --fix-fingerprints`. After any edit to `index.html`, update TUTORIAL.md's line numbers and excerpts.
 - **Must stay true:**
   - The table is exactly ITU-R M.1677-1 section 1.1, and nothing else unless recorded in DECISIONS.md.
-  - Flashing never exceeds 3 flashes in any one second (WCAG 2.3.1); it starts only on the button, with the warning beside it, and any tap or key stops it.
+  - Flashing never exceeds 3 flashes in any one second (WCAG 2.3.1), also when repeating; it starts only on the button, with the warning beside it, and any tap or key stops it.
+  - `<SOS>` is sent as one signal, `...___...`, with no gaps between the letters.
   - No Web Audio: sound is one WAV file played by `<audio>`, allowed only by `media-src blob:`.
   - The reference tables, the decoding tree and the decoder are made from `CODE`, never written by hand.
   - The page loads nothing, sends nothing, saves nothing, and never turns text into HTML.
