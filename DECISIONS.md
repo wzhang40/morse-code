@@ -48,3 +48,10 @@ Major decisions in this project, newest last. Small, obvious choices don't need 
 - **Options:** (a) typed dots and dashes on the same page, read with the same table; (b) a separate page; (c) a tap key that times presses; (d) microphone or camera, which need permissions and signal processing.
 - **Decision:** (a), as offered in the project chat. It reuses the table and the Morse to text list, needs no new permission or policy change, and matches the encoder's own output (`.`, `_`, ` `, ` / `), also accepting `-`, new lines and iPhone smart punctuation. Unknown patterns and other characters become `?` and are named. At most 1500 characters, enough for the longest encoder output of ordinary text. (c) and (d) are not wanted yet.
 - **Trade-offs:** About 35 more lines of script. Decoding sound or light is still to be done by ear and eye.
+
+## D8. Readable dashes and a marked tree (16 December 2026)
+
+- **Context:** Z found that dashes (`_`) run together in the tables, so they are hard to count, and that the tree needs its own key.
+- **Options:** for the tables, (a) letter spacing, (b) a different dash character such as `−`, (c) a space between symbols in the text; for the tree, (d) a mark on each branch and a legend, (e) dotted and dashed lines.
+- **Decision:** (a), `letter-spacing: 0.25em` on the tables and on the encoder's output: it changes only how the code looks, so `_` stays as asked and copied text is unchanged. (d), a filled round dot or a bar in the middle of each branch, nodes drawn as hollow rings so they don't look like dots, and a legend at the top left.
+- **Trade-offs:** The tables are wider: two columns on a phone instead of three.

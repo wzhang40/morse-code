@@ -399,7 +399,7 @@ for (const engine of ENGINES) {
       assert.deepEqual(order, [...order].sort((a, b) => a.length - b.length || (a < b ? -1 : 1)));
       // The tree: each labelled node sits where its code leads (one column per symbol, dot up, dash down),
       // every letter and digit is there, and nothing else is.
-      const nodes = await page.$$eval("#tree text", (texts) => texts.map((t) => ({
+      const nodes = await page.$$eval("#tree text[data-code]", (texts) => texts.map((t) => ({
         code: t.getAttribute("data-code"), label: t.textContent, x: Number(t.getAttribute("x")), y: Number(t.getAttribute("y")) })));
       const at = Object.fromEntries(nodes.map((n) => [n.code, n]));
       const labels = nodes.filter((n) => n.code && n.label);
@@ -412,8 +412,27 @@ for (const engine of ENGINES) {
         assert.ok(n.x > parent.x, `${n.code} is not right of its parent`);
         assert.ok(n.code.endsWith(".") ? n.y < parent.y : n.y > parent.y, `${n.code} is on the wrong side`);
       }
-      // No two nodes share a row, and the tree fits a 320-pixel phone screen.
+      // No two nodes share a row.
       assert.equal(new Set(nodes.map((n) => n.y)).size, nodes.length);
+      // Every branch is marked in its middle: a round dot for a dot, a bar for a dash. And there is a legend.
+      const marks = await page.$$eval("#tree [data-branch]", (elements) => elements.map((e) => {
+        const box = e.getBBox();
+        return { branch: e.getAttribute("data-branch"), kind: e.getAttribute("class"), x: box.x + box.width / 2, y: box.y + box.height / 2, width: box.width, height: box.height };
+      }));
+      assert.equal(marks.length, nodes.length - 1);
+      for (const m of marks) {
+        const child = at[m.branch];
+        const parent = at[m.branch.slice(0, -1)];
+        assert.equal(m.kind, m.branch.endsWith(".") ? "dot" : "dash", m.branch);
+        // Labels are 6 pixels right of their node, so the node is at x - 6.
+        assert.ok(Math.abs(m.x - (child.x + parent.x - 12) / 2) < 0.5 && Math.abs(m.y - (child.y + parent.y) / 2) < 0.5, `mark of ${m.branch} not in the middle`);
+        assert.ok(m.kind === "dot" ? m.width === m.height : m.width >= 3 * m.height, `mark of ${m.branch} has the wrong shape`);
+      }
+      const legend = await page.$$eval("#tree text:not([data-code])", (texts) => texts.map((t) => t.textContent));
+      assert.deepEqual(legend, ["dot: branch up", "dash: branch down"]);
+      // In the tables, symbols are spaced so that dashes don't run together.
+      const spacing = await page.$eval("#toCode li", (li) => parseFloat(getComputedStyle(li).letterSpacing) / parseFloat(getComputedStyle(li).fontSize));
+      assert.ok(spacing >= 0.2, `letter spacing ${spacing} em`);
       // The timing line follows the speed.
       await page.locator("#speed").fill("12");
       assert.equal(await page.textContent("#unitMs"), "100");
