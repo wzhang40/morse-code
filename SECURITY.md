@@ -1,14 +1,14 @@
 # Security
 
-Morse Code turns typed text into dots and dashes, a sound and screen flashes, and does nothing else with it.
+Morse Code turns typed text into dots and dashes, a sound and screen flashes, and typed dots and dashes back into text, and does nothing else with either.
 
 ## What it protects against
 
-- **Typed or pasted text running as code.** Text is only read with `.value` and written with `.textContent`, never as HTML. Each character is looked up in a fixed table, and only the table's own dots and dashes reach the sound and the flashes. As a second lock, the Content Security Policy (line 5 of `index.html`) lets only the page's own script and styles run, matched by SHA-256 fingerprint, and `require-trusted-types-for 'script'` makes Chrome and Edge refuse to turn text into HTML. The browser tests type HTML-looking text and check that nothing runs or loads.
+- **Typed or pasted text running as code.** Text is only read with `.value` and written with `.textContent`, never as HTML. Each character is looked up in a fixed table, and only the table's own dots and dashes reach the sound and the flashes. The decoder works the same way: each typed pattern is looked up in the same table, and only the table's own characters, or `?`, are shown. As a second lock, the Content Security Policy (line 5 of `index.html`) lets only the page's own script and styles run, matched by SHA-256 fingerprint, and `require-trusted-types-for 'script'` makes Chrome and Edge refuse to turn text into HTML. The browser tests type HTML-looking text and check that nothing runs or loads.
 - **Text leaving the device.** `default-src 'none'` blocks every request, `form-action 'none'` blocks form submission, and the page has no links. The one extra permission, `media-src blob:`, lets the sound player play only a file the page made in its own memory. Spell-check, autocomplete, autocorrect and writing suggestions are off, because some browsers send text to a server to check it. The browser tests check that the only request is for the page itself.
 - **Text left behind.** Nothing is saved: no storage, no cookies, no downloads, no clipboard. Text is not put in the address bar. The sound file lives in memory only while it plays, and is released when it ends or is stopped.
 - **Seizures from flashing.** Flash screen never flashes more than 3 times in any one second (WCAG 2.3.1), whatever speed is chosen; the cap is in one place in the code and the tests check it with a fake clock. Flashing starts only when the button is pressed, a warning sits next to the button, there is one second of black first, and a tap, any key, or switching away stops it. It uses white and black, not saturated red.
-- **Freezing the device or using up memory.** The 200-character limit caps the sound file at 17.6 minutes and 16.9 MB; the tests check it is made in under 5 seconds (about 0.25 s on the test computer).
+- **Freezing the device or using up memory.** The decoder takes at most 1500 characters and does one table lookup per letter. The 200-character limit caps the sound file at 17.6 minutes and 16.9 MB; the tests check it is made in under 5 seconds (about 0.25 s on the test computer).
 - **Unwanted permissions.** No Web Audio, microphone, camera, torch, screen lock, storage or clipboard. `npm test` checks the script for them.
 - **Changed dependencies.** The page has none. The test tool (Playwright) is pinned to an exact version with an integrity hash in `package-lock.json`, and the GitHub workflow pins its actions to commit SHAs, with read-only permissions.
 

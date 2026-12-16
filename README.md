@@ -1,6 +1,6 @@
 # Morse Code
 
-Type text, and see it in International Morse code as dots and dashes, hear it as beeps, or watch it as the whole screen flashing white and black. One HTML file that works offline.
+Type text, and see it in International Morse code as dots and dashes, hear it as beeps, or watch it as the whole screen flashing white and black. Or type dots and dashes, and read them as text. One HTML file that works offline.
 
 Live: https://wzhang40.github.io/morse-code/ (or download `index.html` and open it in a browser).
 
@@ -11,6 +11,8 @@ Live: https://wzhang40.github.io/morse-code/ (or download `index.html` and open 
 ## How to use it
 
 Type in the Text box. The code appears below it as you type: `.` for a dot, `_` for a dash, a space between letters and ` / ` between words. Choose a speed, then press **Play sound** or **Flash screen**. Press the same button again (it now says **Stop sound**) to stop the sound; tap the screen or press any key to stop the flashing.
+
+**Decode.** Type dots and dashes in the Decode box, and the text appears below it as you type. A dot is `.`; a dash is `_` or `-`. Put a space between letters, and `/` or a new line between words, as the encoder writes them. Extra spaces don't matter.
 
 **Reference.** Below the buttons are brief sending instructions (the timing of dots, dashes and gaps, with the length of one unit at the chosen speed), a table from text to Morse, a table from Morse to text (sorted by length, dots first), and a decoding tree for letters and digits: start at the left, go up for a dot and down for a dash. All of it is made from the same table the page sends with.
 
@@ -25,6 +27,8 @@ Each limit is shown on the page, and enforced.
 - **Speed.** 5 to 30 words per minute, by the standard word PARIS (50 units), so one unit is 1200 ÷ speed milliseconds: 80 ms at 15 words per minute. No extra spacing between letters (the "Farnsworth" method) is offered.
 - **Sound.** A 600 Hz tone, each beep faded in and out over 5 ms so it doesn't click. The whole message is made into one WAV file in memory and played by the browser; the longest message (200 zeros at 5 words per minute) lasts 17.6 minutes and takes 16.9 MB of memory while it plays. The volume is the device's.
 - **Flashing.** At most 3 times a second, so at most 7 words per minute (see the warning above), after one second of black. The phone's own torch can't be used from a web page without asking for the camera, so the page doesn't.
+- **Decoding.** At most 1500 characters of dots and dashes; the browser stops typing and pasting beyond that. A pattern with no character becomes `?`, and the page names it: "No character for: ........ (shown as ?)". Anything other than dots, dashes, spaces, `/` and new lines also becomes `?`: "Not dots or dashes: x (shown as ?)". `_.._` is decoded as X, not as the multiplication sign, which has the same code. Text comes out in capitals, as Morse code has no small letters. On an iPhone, typing `...` gives one ellipsis character and `--` a long dash; the page reads them back as three dots and two dashes. (Expected from how iPhones change punctuation; simulated in the tests, not tried on a device.)
+- **Invisible characters.** Characters that can't be seen, such as a zero-width space, are named by their Unicode number in messages: "No Morse code for: U+200B (left out)".
 - **Empty.** With no text to send, the buttons say "Type some text first".
 - **iPhone Lockdown Mode** blocks WAV sound. The page then says "This browser would not play the sound (...)"; the dots and dashes and the flashing still work. (Lockdown Mode only allows AAC and MP3 sound: see [grid-piano's lessons](https://github.com/wzhang40/grid-piano/blob/main/LESSONS.md). Simulated in the tests, not tried on a device.)
 - **Screen and switching away.** The page doesn't keep the screen awake. Switching to another tab or app stops the sound and the flashing.
@@ -41,6 +45,7 @@ Every check here runs on computers anyone can use: this project's own test compu
 | The sound is the right code, timing and pitch | Tested automatically at 5, 15 and 30 words per minute: the WAV file is decoded beep by beep, back into dots and dashes, and compared with an independent encoder; every beep and gap is within 3% of its length in units, and the pitch is within 10 Hz of 600 |
 | The flashes are the right code and timing, and never faster than 3 a second | Tested automatically at 5 and 30 words per minute with a fake clock: every change of the screen is recorded and decoded in the same way |
 | The reference tables and the decoding tree match the ITU table | Tested automatically in Chrome for Testing 158 on 16 December 2026: both tables are read back from the page and compared with `tests/itu-m1677-1.json`, and every node of the tree is checked to sit one column right of its parent, above it for a dot and below for a dash. Three faults put in on purpose (tree branches swapped, dashes sorted first, one digit left out of the tree) each made the test fail |
+| Decoding is right | Tested automatically in Chrome for Testing 158 on 16 December 2026: every code in the ITU table decodes to its character, 12 hand-typed cases (both dashes, extra spaces, new lines, iPhone punctuation, unknown patterns, other characters, HTML-looking text), and 300 random texts encoded by the page decode back to the same text. Four faults put in on purpose (X decoded as the multiplication sign, a long dash read as one dash, new lines not ending words, invisible characters not named) each made the tests fail |
 | Loads nothing and sends nothing, from a file or a web server | Tested automatically |
 | When the browser refuses to play the sound, the page says so and the rest still works | Simulated automatically (playing made to fail). Not tried in Lockdown Mode on a device |
 | The tests catch real faults | Five faults put in on purpose, and each made the tests fail: a 5-unit word gap, no flash speed limit, a wrong code for `(`, a 700 Hz tone, and no silence at the ends of the sound |

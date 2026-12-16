@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HkBC/faGbVd2lua41irPat8DCMcDEbm+EgElEUZ2KdE='; style-src 'sha256-d+Jr3dGoiy34M3XdHyO5jP9i2P7HYUjdY8aD11X09vQ='; media-src blob:; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-J3+SRPBWVnJTFlT33ogpYWwITk3e+26LhuvZk2lkbDE='; style-src 'sha256-u90g69GAmqWlqSkyaf3i+O6PUHEo4sRMtpVckbHxO/I='; media-src blob:; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Morse Code</title>
@@ -15,7 +15,8 @@ textarea { box-sizing: border-box; width: 100%; font: 1rem system-ui, sans-serif
 #speed { width: 12rem; vertical-align: middle; }
 button { font: inherit; padding: 0.4rem 0.9rem; margin: 0 0.5rem 0 0; }
 .note { color: GrayText; font-size: 0.875rem; }
-#message { min-height: 1.25em; }
+#message, #decodeMessage { min-height: 1.25em; }
+#decoded { display: block; min-height: 1.5em; margin: 0.25rem 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 #flash { position: fixed; inset: 0; background: #000; cursor: pointer; }
 #flash.on { background: #fff; }
 [hidden] { display: none !important; }
@@ -43,6 +44,13 @@ h2 { font-size: 1.1rem; margin: 2rem 0 0.5rem; }
 <button id="flashButton" type="button">Flash screen</button>
 </p>
 <p class="note">Flash warning: the whole screen turns white and black. It flashes at most 3 times a second, so it plays no faster than 7 words per minute. Tap the screen or press any key to stop.</p>
+<h2>Decode</h2>
+<label for="morseIn">Dots and dashes</label>
+<textarea id="morseIn" rows="3" maxlength="1500" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" writingsuggestions="false"></textarea>
+<p class="note"><span id="morseCount">0</span> / 1500 characters. A dot is . and a dash is _ or -. Put a space between letters and / or a new line between words.</p>
+<label for="decoded">Text</label>
+<output id="decoded" for="morseIn"></output>
+<p id="decodeMessage" class="note" role="status"></p>
 <h2>How to send</h2>
 <p>Morse code is counted in units, the length of one dot ("dit"). A dash ("dah") is 3 units. Between the dots and dashes of one letter, wait 1 unit; between letters, 3 units; between words, 7 units. At <span id="refWpm"></span> words per minute, 1 unit is <span id="unitMs"></span> ms.</p>
 <p>By hand, with a light or a buzzer: keep the rhythm even, and make the gaps clear. A word gap that is too short runs words together.</p>
@@ -68,6 +76,7 @@ const SAMPLE_RATE = 8000;    // sound samples per second: plenty for a 600 Hz to
 const RAMP_MS = 5;           // each beep fades in and out over this time, so it doesn't click
 const FLASH_MAX_WPM = 7;     // 7 words per minute: the shortest flash cycle is 343 ms, under 3 flashes a second
 const LEAD_IN_MS = 1000;     // the screen stays black this long before the first flash
+const MAX_MORSE = 1500;      // the most characters of dots and dashes to decode, also that box's maxlength
 
 // The code for each character, from Recommendation ITU-R M.1677-1, section 1.1.
 // '.' is a dot, '_' is a dash.
@@ -109,6 +118,13 @@ function encode(input) {
     if (letters.length) words.push(letters);
   }
   return { words, skipped: [...skipped] };
+}
+
+// A character as it can be shown in a message: invisible ones (spaces of other kinds, joiners,
+// control characters, accents on their own) as their Unicode number, such as U+200B.
+function shown(character) {
+  return /^[\p{C}\p{M}\p{Z}]$/u.test(character)
+    ? 'U+' + character.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : character;
 }
 
 // The Morse code as text: letters separated by a space, words by ' / '.
@@ -175,7 +191,7 @@ function update() {
   const { words, skipped } = encode(text.value);
   code.textContent = codeText(words);
   count.textContent = text.value.length;
-  message.textContent = skipped.length ? 'No Morse code for: ' + skipped.join(' ') + ' (left out)' : '';
+  message.textContent = skipped.length ? 'No Morse code for: ' + skipped.map(shown).join(' ') + ' (left out)' : '';
   wpmLabel.textContent = speed.value;
   document.getElementById('refWpm').textContent = speed.value;
   document.getElementById('unitMs').textContent = Math.round(unitMs(Number(speed.value)));
@@ -303,6 +319,43 @@ for (const [prefix, [x, y]] of place) {
 const width = 10 + 5 * COLUMN + 40;
 tree.setAttribute('viewBox', '0 0 ' + width + ' ' + rows * ROW);
 tree.setAttribute('width', width);
+
+// Decoding: dots and dashes back into text, with the table above read the other way (byCode).
+// Where a code names two characters (X and the multiplication sign), the first, the letter, is used.
+// iPhones change typed punctuation by themselves: ... into an ellipsis, -- into a long dash.
+const SAME_SYMBOLS = { '-': '_', '\u2026': '...', '\u2014': '__', '\u2013': '_' };
+const morseIn = document.getElementById('morseIn');
+const decoded = document.getElementById('decoded');
+const decodeMessage = document.getElementById('decodeMessage');
+function decode(input) {
+  const unknown = new Set(); // codes with no character
+  const wrong = new Set();   // characters that are not dots, dashes, spaces or /
+  const symbols = [...input].map(c => SAME_SYMBOLS[c] || c).join('');
+  const words = [];
+  for (const word of symbols.split(/\s*[\/\n]\s*/)) {
+    const letters = word.trim().split(/\s+/).filter(Boolean).map(letter => {
+      for (const c of letter.replace(/[._]/g, '')) wrong.add(c);
+      if (/[^._]/.test(letter)) return '?';
+      const characters = byCode.get(letter);
+      if (!characters) unknown.add(letter);
+      return characters ? characters[0] : '?';
+    });
+    if (letters.length) words.push(letters.join(''));
+  }
+  return { text: words.join(' '), unknown: [...unknown], wrong: [...wrong] };
+}
+function updateDecoded() {
+  const { text, unknown, wrong } = decode(morseIn.value);
+  decoded.textContent = text;
+  document.getElementById('morseCount').textContent = morseIn.value.length;
+  decodeMessage.textContent = [
+    wrong.length ? 'Not dots or dashes: ' + wrong.map(shown).join(' ') + ' (shown as ?)' : '',
+    unknown.length ? 'No character for: ' + unknown.join(' ') + ' (shown as ?)' : '',
+  ].filter(Boolean).join('. ');
+}
+morseIn.maxLength = MAX_MORSE;
+morseIn.addEventListener('input', updateDecoded);
+updateDecoded();
 </script>
 </body>
 </html>

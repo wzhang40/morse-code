@@ -20,3 +20,9 @@ What building this taught, especially surprises and mistakes. Lessons marked **(
 - **(general) Copying a large file out of the page through `page.evaluate` can crash the page.** For a 17 MB sound file, read the header and the size only.
 - **Firefox doesn't report the request for a `file:` page itself** to Playwright's `request` event, while Chromium does. Tests that list requests should allow for it.
 - **The first CI run in Firefox couldn't play any sound** (GitHub's computers have no sound card), which showed a test that only checked the button's label, not that the sound started. The test now waits for the player to run or an error to show, and the workflow adds a silent virtual sound card, as grid-piano does.
+- **Local Chrome for Testing sometimes crashed ("Target crashed") while a test started and stopped the sound,** about once in ten full runs on this project's test computer, which has no sound card; the same test passed on retry and on GitHub, which has a virtual sound card. A page can't crash a browser by playing sound, so it is noted here rather than worked around.
+
+## Unicode
+
+- **(general) Invisible characters need a visible name.** A zero-width space or a lone variation selector shows as a blank in an error message; name characters in Unicode's control, format, mark and separator categories (`/[\p{C}\p{M}\p{Z}]/u`) by their number, such as U+200B.
+- **(general) iPhones change punctuation as you type:** `...` becomes one ellipsis character and `--` a long dash. Anything that reads typed dots and dashes must turn them back.

@@ -32,11 +32,13 @@ test("the script asks the browser for nothing beyond playing sound: no Web Audio
   assert.equal(found, null);
 });
 
-test("the text box has spell-check, autocomplete and autocorrect off, and the limit in the HTML matches the code", () => {
-  const tag = html.match(/<textarea id="text"[^>]*>/)[0];
-  for (const attribute of ['spellcheck="false"', 'autocomplete="off"', 'autocorrect="off"', 'autocapitalize="off"']) assert.ok(tag.includes(attribute), attribute);
-  assert.ok(tag.includes(`maxlength="${setting("MAX_CHARACTERS")}"`));
-  assert.ok(html.includes(`/ ${setting("MAX_CHARACTERS")} characters`));
+test("both text boxes have spell-check, autocomplete and autocorrect off, and the limits in the HTML match the code", () => {
+  for (const [id, limit] of [["text", "MAX_CHARACTERS"], ["morseIn", "MAX_MORSE"]]) {
+    const tag = html.match(new RegExp(`<textarea id="${id}"[^>]*>`))[0];
+    for (const attribute of ['spellcheck="false"', 'autocomplete="off"', 'autocorrect="off"', 'autocapitalize="off"']) assert.ok(tag.includes(attribute), id + " " + attribute);
+    assert.ok(tag.includes(`maxlength="${setting(limit)}"`), id);
+    assert.ok(html.includes(`/ ${setting(limit)} characters`), id);
+  }
 });
 
 test("the Morse table is exactly the ITU-R M.1677-1 table, with '_' for a dash", () => {
@@ -58,6 +60,7 @@ test("the README and the page state the limits the code enforces", () => {
   const range = html.match(/<input id="speed" type="range" min="(\d+)" max="(\d+)" step="1" value="(\d+)"/);
   const facts = [
     `${setting("MAX_CHARACTERS")} characters`,
+    `${setting("MAX_MORSE")} characters of dots and dashes`,
     `${range[1]} to ${range[2]} words per minute`,
     `${setting("TONE_HZ")} Hz`,
     `${setting("FLASH_MAX_WPM")} words per minute`,
@@ -65,7 +68,7 @@ test("the README and the page state the limits the code enforces", () => {
   ];
   for (const fact of facts) assert.ok(readme.includes(fact), `README should say "${fact}"`);
   assert.ok(html.includes(`no faster than ${setting("FLASH_MAX_WPM")} words per minute`));
-  for (const quoted of script.match(/'(No Morse code for: |Type some text first|This browser would not play the sound)/g).map((m) => m.slice(1))) {
+  for (const quoted of script.match(/'(No Morse code for: |Type some text first|This browser would not play the sound|Not dots or dashes: |No character for: )/g).map((m) => m.slice(1))) {
     assert.ok(readme.includes(quoted), `README should quote "${quoted}"`);
   }
 });

@@ -41,3 +41,10 @@ Major decisions in this project, newest last. Small, obvious choices don't need 
 - **Options:** (a) write the tables and tree by hand in the HTML; (b) make them in the script from `CODE`; (c) a picture of the tree.
 - **Decision:** (b). The tables are lists made with `textContent`; the tree is drawn as SVG elements with `createElementNS`, left to right (one column per symbol, dot up, dash down), which fits a phone screen. The tree shows the 27 letters and 10 digits; the signs are in the tables, as they would make it twice as tall. Nothing is fetched, and the policy needs no change.
 - **Trade-offs:** About 55 more lines of script. Without JavaScript the reference is empty, but so is the rest of the page.
+
+## D7. A text decoder on the same page (16 December 2026)
+
+- **Context:** Z asked for a text decoder. Options discussed: on the same page or a separate one; typed dots and dashes, a tap key, or listening through the microphone or camera.
+- **Options:** (a) typed dots and dashes on the same page, read with the same table; (b) a separate page; (c) a tap key that times presses; (d) microphone or camera, which need permissions and signal processing.
+- **Decision:** (a), as offered in the project chat. It reuses the table and the Morse to text list, needs no new permission or policy change, and matches the encoder's own output (`.`, `_`, ` `, ` / `), also accepting `-`, new lines and iPhone smart punctuation. Unknown patterns and other characters become `?` and are named. At most 1500 characters, enough for the longest encoder output of ordinary text. (c) and (d) are not wanted yet.
+- **Trade-offs:** About 35 more lines of script. Decoding sound or light is still to be done by ear and eye.

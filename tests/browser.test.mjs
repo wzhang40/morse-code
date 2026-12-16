@@ -31,6 +31,16 @@ function reference(text) {
     .filter(Boolean).join(" / ");
 }
 
+// A small, repeatable random number generator (mulberry32), so a failure can be reproduced.
+function randomNumbers(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 // What the page should show and say for typed text. Non-ASCII text is written with \u escapes.
 const CASES = [
   { text: "SOS", code: "... --- ...", skipped: "" },
@@ -410,6 +420,78 @@ for (const engine of ENGINES) {
       assert.equal(await page.textContent("#refWpm"), "12");
       const { problems } = await finish();
       assert.deepEqual(problems, []);
+    });
+
+    test("decodes every code in the ITU table, and the X code as the letter X", async () => {
+      const { page, finish } = await openPage(browser);
+      for (const [character, dashes] of Object.entries(ITU)) {
+        await page.fill("#morseIn", dashes);
+        assert.equal(await page.textContent("#decoded"), character === "×" ? "X" : character, dashes);
+        assert.equal(await page.textContent("#decodeMessage"), "");
+      }
+      await finish();
+    });
+
+    test("decodes hand-typed Morse: either dash, extra spaces, new lines, iPhone punctuation, and bad input", async () => {
+      const { page, finish } = await openPage(browser);
+      const cases = [
+        ["... --- ...", "SOS", ""],
+        ["..._ ___ ._..", "VOL", ""],
+        ["   .... ..  /  - .... . .-. .   ", "HI THERE", ""],
+        [".... ..\n\n- .... . .-. .", "HI THERE", ""],
+        ["//.-//-...//", "A B", ""],
+        ["… —- …", "SOS", ""], // an iPhone turns ... into an ellipsis and -- into a long dash
+        ["–", "T", ""],
+        ["...... .-", "?A", "No character for: ...... (shown as ?)"],
+        ["..x .- ..​", "?A?", "Not dots or dashes: x U+200B (shown as ?)"],
+        ["<b>.-</b>", "? ?", "Not dots or dashes: < b > (shown as ?)"],
+        ["*-* ........", "??", "Not dots or dashes: * (shown as ?). No character for: ........ (shown as ?)"],
+        ["", "", ""],
+      ];
+      for (const [input, text, message] of cases) {
+        await page.fill("#morseIn", input);
+        assert.equal(await page.textContent("#decoded"), text, JSON.stringify(input));
+        assert.equal(await page.textContent("#decodeMessage"), message, JSON.stringify(input));
+      }
+      assert.equal(await page.locator("b").count(), 0);
+      const { problems } = await finish();
+      assert.deepEqual(problems, []);
+    });
+
+    test("round trip: 300 random texts, encoded by the page, decode back to the same text", async () => {
+      const { page, finish } = await openPage(browser);
+      const random = randomNumbers(20261216);
+      const characters = Object.keys(ITU).filter((c) => c !== "×");
+      for (let n = 0; n < 300; n++) {
+        let text = "";
+        const length = 1 + Math.floor(random() * 60);
+        for (let i = 0; i < length; i++) {
+          text += random() < 0.15 ? " " : characters[Math.floor(random() * characters.length)];
+          if (random() < 0.5) text = text.toLowerCase();
+        }
+        await page.fill("#text", text);
+        await page.fill("#morseIn", await page.textContent("#code"));
+        assert.equal(await page.textContent("#decoded"), text.toUpperCase().trim().split(/\s+/).join(" "), JSON.stringify(text));
+      }
+      await finish();
+    });
+
+    test("refuses more than 1500 characters of dots and dashes", async () => {
+      const { page, finish } = await openPage(browser);
+      await page.focus("#morseIn");
+      await page.keyboard.insertText(".- ".repeat(600));
+      assert.equal((await page.inputValue("#morseIn")).length, 1500);
+      assert.equal(await page.textContent("#morseCount"), "1500");
+      assert.equal(await page.textContent("#decoded"), "A".repeat(500));
+      await finish();
+    });
+
+    test("invisible characters the encoder leaves out are named by their Unicode number", async () => {
+      const { page, finish } = await openPage(browser);
+      await type(page, "a​b­ c️");
+      assert.equal(await page.textContent("#message"), "No Morse code for: U+200B U+00AD U+FE0F (left out)");
+      assert.equal(await page.textContent("#code"), "._ _... / _._.");
+      await finish();
     });
 
     test("works in dark mode and on a narrow phone screen without sideways scrolling", async () => {
